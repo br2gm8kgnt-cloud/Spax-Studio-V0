@@ -56,9 +56,12 @@ struct HeaderView: View {
     var body: some View {
         HStack(spacing: 10) {
             VStack(alignment: .leading, spacing: 2) {
-                Text("🎚 SPAx STUDIO")
+                Text("🎶 SPAx STUDIO")
                     .font(.title2.bold())
                     .foregroundStyle(Color.goldLight)
+                Text("Daniel LOUISE-ADELE Software")
+                    .font(.caption.bold())
+                    .foregroundStyle(Color.goldLight.opacity(0.85))
                 Text("Générateur de prompts Suno v6 · rendu 100 % organique, vivant et anti-Suno · Custom Mode")
                     .font(.caption)
                     .foregroundStyle(.white.opacity(0.6))
