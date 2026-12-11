@@ -603,6 +603,11 @@ struct FooterView: View {
                 Text("🔁 Améliorer le prompt").bold()
             }
             Button {
+                session.sendToSunoWeb()
+            } label: {
+                Text("☁️ Suno").bold()
+            }
+            Button {
                 session.generate()
             } label: {
                 Text("✦ Générer avec Suno").bold()
@@ -681,6 +686,26 @@ struct ExportSheet: View {
                 } label: {
                     Text("🔁 Améliorer le prompt").bold()
                 }
+
+                Menu {
+                    Button("☁️ Copier les 5 blocs + ouvrir suno.com") {
+                        session.sendToSunoWeb()
+                    }
+                    Divider()
+                    Text("Via assistant IA connecté au Suno MCP (api.suno.com/mcp)")
+                    Button("🤖 Claude — copier le message @Suno") {
+                        session.sendToAssistant("claude")
+                    }
+                    Button("🤖 ChatGPT — copier le message @Suno") {
+                        session.sendToAssistant("chatgpt")
+                    }
+                    Button("🤖 Gemini — copier le message @Suno") {
+                        session.sendToAssistant("gemini")
+                    }
+                } label: {
+                    Text("☁️ Envoyer vers Suno").bold()
+                }
+
                 Spacer()
                 Button("Fermer") { dismiss() }
             }

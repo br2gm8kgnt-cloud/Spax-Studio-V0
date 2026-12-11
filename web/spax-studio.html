@@ -259,6 +259,7 @@
   <span class="spacer"></span>
   <button class="btn ghost" id="btnSave">💾 Sauvegarder</button>
   <button class="btn ghost" id="btnRefine">🔁 Améliorer le prompt</button>
+  <button class="btn ghost" id="btnSunoFooter">☁️ Suno</button>
   <button class="btn" id="btnGenerate">✦ Générer avec Suno</button>
 </footer>
 
@@ -267,7 +268,13 @@
     <h2>Livrable SPAx+ — prêt pour Suno v6</h2>
     <p class="msub">Copie chaque bloc indépendamment, puis applique les réglages du bloc 5 dans l'interface Suno (Custom Mode activé, « Personalize / My Taste » désactivé).</p>
     <div id="blocks"></div>
-    <div class="close-row"><button class="btn ghost" id="btnCloseModal">Fermer</button></div>
+    <div class="close-row" style="justify-content:flex-start; gap:8px; margin-top:10px; flex-wrap:wrap;">
+      <button class="btn ghost" id="btnSunoWeb">☁️ Envoyer vers Suno</button>
+      <button class="btn ghost" id="btnMcpClaude">🤖 Claude @Suno</button>
+      <button class="btn ghost" id="btnMcpChatGPT">🤖 ChatGPT @Suno</button>
+      <button class="btn ghost" id="btnMcpGemini">🤖 Gemini @Suno</button>
+    </div>
+    <div class="close-row" style="margin-top:8px;"><button class="btn ghost" id="btnCloseModal">Fermer</button></div>
   </div>
 </div>
 
@@ -1142,6 +1149,66 @@ function generateExport(){
   ];
 }
 
+/* ============================================================
+   Export vers Suno & assistants IA (Suno MCP officiel)
+   ============================================================ */
+
+function buildAllBlocks(){
+  return [
+    "1 · TITRE DU MORCEAU",
+    buildTitles().join("\n"),
+    "",
+    "2 · STYLE OF MUSIC (\u2264 1000 caract\u00e8res)",
+    buildStyle(),
+    "",
+    "3 · EXCLUDE STYLES (case sous le champ Style)",
+    buildExclude(),
+    "",
+    "4 · LYRICS / INSTRUCTIONS D'ARRANGEMENT",
+    buildLyrics(),
+    "",
+    "5 · R\u00c9GLAGES SUNO",
+    buildSettings()
+  ].join("\n");
+}
+
+function buildMCPMessage(){
+  var inst = isInstrumental() ? "Instrumental coch\u00e9" : "Instrumental d\u00e9coch\u00e9";
+  return [
+    "@Suno Cr\u00e9e ce morceau avec Suno en Custom Mode, en appliquant exactement les param\u00e8tres suivants :",
+    "",
+    "\u2014 Titre (choisis-en un, ou propose mieux) :",
+    buildTitles()[0],
+    "",
+    "\u2014 Style of Music (champ Style, respecte la limite de caract\u00e8res) :",
+    buildStyle(),
+    "",
+    "\u2014 Styles \u00e0 exclure (Exclude Styles / negative tags) :",
+    buildExclude(),
+    "",
+    "\u2014 Lyrics / instructions d'arrangement (champ Lyrics) :",
+    buildLyrics(),
+    "",
+    "\u2014 R\u00e9glages obligatoires : Custom Mode activ\u00e9 \u00b7 Personalize / My Taste d\u00e9sactiv\u00e9 \u00b7 " + inst + " \u00b7 Weirdness " + state.weirdness + " % \u00b7 Style Influence " + state.influence + " %",
+    "",
+    "G\u00e9n\u00e8re la chanson avec ces param\u00e8tres exacts, puis donne-moi le lien."
+  ].join("\n");
+}
+
+function sendToSunoWeb(btn){
+  copyText(buildAllBlocks(), btn);
+  window.open("https://suno.com/create", "_blank");
+  toast("5 blocs copi\u00e9s \u2014 colle-les dans Suno (Custom Mode).");
+}
+
+function sendToAssistant(kind, btn){
+  var urls = { claude:"https://claude.ai/new", chatgpt:"https://chatgpt.com/", gemini:"https://gemini.google.com/app" };
+  var names = { claude:"Claude", chatgpt:"ChatGPT", gemini:"Gemini" };
+  copyText(buildMCPMessage(), btn);
+  window.open(urls[kind] || urls.claude, "_blank");
+  toast("Message @Suno copi\u00e9 \u2014 colle-le dans " + (names[kind] || "ton assistant") + " (connect\u00e9 au Suno MCP).");
+}
+
 function openModal(){
   var qs = buildQuestions(state.mode);
   var missing = qs.filter(function(q){ return !state.answers[q.id]; });
@@ -1284,6 +1351,11 @@ function init(){
     document.getElementById("refineText").value = "";
     save(); renderRefine(); toast("Feedback effacé.");
   });
+  document.getElementById("btnSunoWeb").addEventListener("click", function(){ sendToSunoWeb(this); });
+  document.getElementById("btnSunoFooter").addEventListener("click", function(){ sendToSunoWeb(this); });
+  document.getElementById("btnMcpClaude").addEventListener("click", function(){ sendToAssistant("claude", this); });
+  document.getElementById("btnMcpChatGPT").addEventListener("click", function(){ sendToAssistant("chatgpt", this); });
+  document.getElementById("btnMcpGemini").addEventListener("click", function(){ sendToAssistant("gemini", this); });
   document.getElementById("btnCloseRefine").addEventListener("click", function(){ document.getElementById("refineModal").classList.remove("show"); });
   document.getElementById("refineModal").addEventListener("click", function(e){
     if(e.target === this) this.classList.remove("show");

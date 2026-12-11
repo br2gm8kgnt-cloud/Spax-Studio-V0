@@ -1,5 +1,6 @@
 import Foundation
 import Combine
+import AppKit
 
 // MARK: - Session SPAx Studio
 
@@ -553,5 +554,83 @@ final class Session: ObservableObject {
         lines.append("Rappel SPAx+ : garder Weirdness entre 10 et 15 % et Style Influence entre 85 et 95 %")
         lines.append("pour un rendu 100 % organique, vivant et anti-Suno.")
         return lines.joined(separator: "\n")
+    }
+
+    // MARK: - Export vers Suno & assistants IA (Suno MCP)
+
+    /// Les 5 blocs assemblés en un seul texte (pour tout copier d'un coup).
+    func buildAllBlocks() -> String {
+        var lines: [String] = []
+        lines.append("1 · TITRE DU MORCEAU")
+        lines.append(buildTitles().joined(separator: "\n"))
+        lines.append("")
+        lines.append("2 · STYLE OF MUSIC (≤ 1000 caractères)")
+        lines.append(buildStyle())
+        lines.append("")
+        lines.append("3 · EXCLUDE STYLES (case sous le champ Style)")
+        lines.append(buildExclude())
+        lines.append("")
+        lines.append("4 · LYRICS / INSTRUCTIONS D'ARRANGEMENT")
+        lines.append(buildLyrics())
+        lines.append("")
+        lines.append("5 · RÉGLAGES SUNO")
+        lines.append(buildSettings())
+        return lines.joined(separator: "\n")
+    }
+
+    /// Message prêt à coller dans un assistant IA connecté au Suno MCP officiel
+    /// (https://api.suno.com/mcp — @Suno dans Claude, ChatGPT, Gemini, Cursor…).
+    func buildMCPMessage() -> String {
+        var lines: [String] = []
+        lines.append("@Suno Crée ce morceau avec Suno en Custom Mode, en appliquant exactement les paramètres suivants :")
+        lines.append("")
+        lines.append("— Titre (choisis-en un, ou propose mieux) :")
+        lines.append(buildTitles()[0])
+        lines.append("")
+        lines.append("— Style of Music (champ Style, respecte la limite de caractères) :")
+        lines.append(buildStyle())
+        lines.append("")
+        lines.append("— Styles à exclure (Exclude Styles / negative tags) :")
+        lines.append(buildExclude())
+        lines.append("")
+        lines.append("— Lyrics / instructions d'arrangement (champ Lyrics) :")
+        lines.append(buildLyrics())
+        lines.append("")
+        lines.append("— Réglages obligatoires : Custom Mode activé · Personalize / My Taste désactivé · "
+                     + (isInstrumental ? "Instrumental coché" : "Instrumental décoché")
+                     + " · Weirdness \(weirdness) % · Style Influence \(influence) %")
+        lines.append("")
+        lines.append("Génère la chanson avec ces paramètres exacts, puis donne-moi le lien.")
+        return lines.joined(separator: "\n")
+    }
+
+    /// Ouvre une URL dans le navigateur par défaut.
+    @discardableResult
+    func openURL(_ urlString: String) -> Bool {
+        guard let url = URL(string: urlString) else { return false }
+        return NSWorkspace.shared.open(url)
+    }
+
+    /// Copie les 5 blocs puis ouvre Suno (création).
+    func sendToSunoWeb() {
+        copyToPasteboard(buildAllBlocks())
+        let ok = openURL("https://suno.com/create")
+        flash(ok ? "5 blocs copiés — colle-les dans Suno (Custom Mode)."
+                 : "5 blocs copiés — ouvre suno.com/create manuellement.")
+    }
+
+    /// Copie le message @Suno (Suno MCP) puis ouvre l'assistant IA choisi.
+    func sendToAssistant(_ assistant: String) {
+        copyToPasteboard(buildMCPMessage())
+        let url: String
+        switch assistant {
+        case "claude":  url = "https://claude.ai/new"
+        case "chatgpt": url = "https://chatgpt.com/"
+        case "gemini":  url = "https://gemini.google.com/app"
+        default:        url = "https://claude.ai/new"
+        }
+        let ok = openURL(url)
+        flash(ok ? "Message @Suno copié — colle-le dans \(assistant) (connecté au Suno MCP)."
+                 : "Message @Suno copié — colle-le dans ton assistant IA connecté au Suno MCP.")
     }
 }
