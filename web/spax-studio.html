@@ -1,0 +1,1381 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SPAx Studio — Générateur de prompts Suno v6</title>
+<style>
+  :root{
+    --bg:#0b0e14; --bg2:#11151f; --card:#161b28; --card2:#1c2233;
+    --line:#2a3247; --txt:#e8e6df; --muted:#8b93a7;
+    --gold:#d4af37; --gold2:#f0d060; --ok:#4cc38a; --warn:#e5484d;
+    --radius:14px;
+  }
+  *{box-sizing:border-box; margin:0; padding:0;}
+  html,body{height:100%;}
+  body{
+    background:var(--bg); color:var(--txt);
+    font-family:"Segoe UI",system-ui,-apple-system,sans-serif;
+    display:flex; flex-direction:column; min-height:100vh;
+  }
+  .banner{
+    background:linear-gradient(120deg,#141024 0%,#1a1430 40%,#241a3f 70%,#120e1f 100%);
+    border-bottom:1px solid var(--line);
+    padding:18px 22px 14px;
+  }
+  .banner-top{display:flex; align-items:center; gap:14px; flex-wrap:wrap;}
+  .banner h1{
+    font-size:1.45rem; letter-spacing:1px; color:var(--gold2);
+    text-shadow:0 0 18px rgba(212,175,55,.35);
+  }
+  .banner h1 span{color:var(--txt); font-weight:300;}
+  .banner p.sub{color:var(--muted); font-size:.82rem; margin-top:2px;}
+  .presets{margin-left:auto; display:flex; gap:8px; flex-wrap:wrap;}
+  .presets button{
+    background:rgba(255,255,255,.05); color:var(--txt);
+    border:1px solid var(--line); border-radius:999px;
+    padding:7px 14px; font-size:.8rem; cursor:pointer; transition:.15s;
+  }
+  .presets button:hover{border-color:var(--gold); color:var(--gold2);}
+  .presets button.danger:hover{border-color:var(--warn); color:#ff8a8f;}
+  .layout{
+    flex:1; display:grid; gap:14px; padding:14px 18px;
+    grid-template-columns:250px minmax(0,1fr) 290px;
+    align-items:start;
+  }
+  @media (max-width:1050px){ .layout{grid-template-columns:1fr;} }
+  .panel{background:var(--card); border:1px solid var(--line); border-radius:var(--radius); padding:14px;}
+  .modes{display:grid; gap:6px; margin-top:10px;}
+  .mode-btn{
+    display:flex; gap:8px; align-items:baseline; text-align:left;
+    background:var(--bg2); border:1px solid var(--line); border-radius:10px;
+    color:var(--txt); padding:8px 10px; cursor:pointer; font-size:.78rem; transition:.15s;
+  }
+  .mode-btn small{display:block; color:var(--muted); font-size:.68rem;}
+  .mode-btn.active{border-color:var(--gold); background:rgba(212,175,55,.08);}
+  .gauge-wrap{display:flex; flex-direction:column; align-items:center; gap:4px; margin:6px 0 2px;}
+  .gauge{position:relative; width:120px; height:120px;}
+  .gauge svg{transform:rotate(-90deg);}
+  .gauge .track{stroke:var(--line); fill:none; stroke-width:9;}
+  .gauge .bar{stroke:var(--gold); fill:none; stroke-width:9; stroke-linecap:round; transition:stroke-dashoffset .4s;}
+  .gauge .pct{
+    position:absolute; inset:0; display:flex; align-items:center; justify-content:center;
+    font-weight:600; font-size:1.15rem; color:var(--gold2);
+  }
+  .gauge-caption{font-size:.72rem; color:var(--muted); text-align:center;}
+  .minisum{margin-top:12px; font-size:.76rem; color:var(--muted); line-height:1.55;}
+  .minisum b{color:var(--txt);}
+  .tabs{display:flex; gap:6px; flex-wrap:wrap; margin-bottom:12px;}
+  .tabs button{
+    background:var(--bg2); border:1px solid var(--line); border-radius:999px;
+    color:var(--muted); padding:7px 13px; font-size:.78rem; cursor:pointer; transition:.15s;
+  }
+  .tabs button.active{border-color:var(--gold); color:var(--gold2); background:rgba(212,175,55,.07);}
+  .qcard{background:var(--card2); border:1px solid var(--line); border-radius:12px; margin-bottom:10px; overflow:hidden;}
+  .qcard .qhead{
+    display:flex; align-items:center; gap:10px; padding:11px 13px; cursor:pointer;
+  }
+  .qnum{
+    min-width:26px; height:26px; border-radius:50%;
+    display:flex; align-items:center; justify-content:center;
+    background:var(--bg2); border:1px solid var(--line); font-size:.72rem; color:var(--muted);
+  }
+  .qtitle{font-size:.88rem; font-weight:600;}
+  .qhint{font-size:.74rem; color:var(--muted); font-weight:400; display:block; margin-top:1px;}
+  .qstate{margin-left:auto; font-size:.72rem; color:var(--muted); white-space:nowrap;}
+  .qcard.done{border-color:rgba(76,195,138,.45);}
+  .qcard.done .qnum{background:rgba(76,195,138,.15); border-color:var(--ok); color:var(--ok);}
+  .qcard.open{border-color:var(--gold);}
+  .qcard.locked{opacity:.45;}
+  .qcard.locked .qhead{cursor:not-allowed;}
+  .qbody{padding:4px 13px 13px; border-top:1px dashed var(--line);}
+  .opts{display:flex; flex-wrap:wrap; gap:7px; padding-top:10px;}
+  .opt{
+    background:var(--bg2); border:1px solid var(--line); border-radius:999px;
+    color:var(--txt); padding:7px 13px; font-size:.78rem; cursor:pointer; transition:.15s;
+  }
+  .opt:hover{border-color:var(--gold2); color:var(--gold2);}
+  .opt.sel{border-color:var(--gold); background:rgba(212,175,55,.12); color:var(--gold2);}
+  .free-row{display:flex; gap:8px; margin-top:10px; flex-wrap:wrap;}
+  .free-row input[type=text]{
+    flex:1; min-width:200px; background:var(--bg2); border:1px solid var(--line);
+    border-radius:9px; color:var(--txt); padding:9px 11px; font-size:.8rem;
+  }
+  .free-row input[type=text]:focus{outline:none; border-color:var(--gold);}
+  .btn{
+    background:var(--gold); color:#1a1405; border:none; border-radius:9px;
+    padding:9px 15px; font-size:.8rem; font-weight:600; cursor:pointer; transition:.15s;
+  }
+  .btn:hover{background:var(--gold2);}
+  .btn.ghost{background:transparent; border:1px solid var(--line); color:var(--muted); font-weight:400;}
+  .btn.ghost:hover{color:var(--txt); border-color:var(--muted);}
+  .chosen{padding:9px 13px 12px; font-size:.8rem; color:var(--ok);}
+  .lockmsg{padding:9px 13px 12px; font-size:.76rem; color:var(--muted);}
+  .rules{margin-bottom:14px;}
+  .rules h3{font-size:.85rem; color:var(--gold2); margin-bottom:8px;}
+  .rule{
+    display:flex; gap:9px; background:var(--card2); border:1px solid var(--line);
+    border-radius:10px; padding:9px 11px; margin-bottom:6px; font-size:.77rem; line-height:1.5;
+  }
+  .rule .tick{color:var(--ok); font-weight:700;}
+  .rule code{display:block; color:var(--muted); font-size:.7rem; margin-top:2px;}
+  .recap h3{font-size:.85rem; color:var(--gold2); margin-bottom:9px;}
+  .recap ul{list-style:none; max-height:300px; overflow:auto;}
+  .recap li{
+    font-size:.75rem; padding:7px 9px; border-left:2px solid var(--line);
+    margin-bottom:6px; background:var(--bg2); border-radius:0 8px 8px 0; line-height:1.45;
+  }
+  .recap li b{display:block; color:var(--muted); font-weight:600; font-size:.68rem; text-transform:uppercase; letter-spacing:.4px;}
+  .recap .empty{color:var(--muted); font-size:.75rem; font-style:italic;}
+  .sliders{margin-top:14px; border-top:1px solid var(--line); padding-top:12px;}
+  .slider-row{margin-bottom:12px;}
+  .slider-row label{font-size:.76rem; display:flex; justify-content:space-between; margin-bottom:5px;}
+  .slider-row label output{color:var(--gold2); font-weight:600;}
+  .slider-row input[type=range]{width:100%; accent-color:var(--gold);}
+  .slider-row small{color:var(--muted); font-size:.66rem;}
+  footer{
+    border-top:1px solid var(--line); background:var(--bg2);
+    padding:12px 18px; display:flex; gap:10px; align-items:center; flex-wrap:wrap;
+  }
+  footer .spacer{flex:1;}
+  footer .status{font-size:.75rem; color:var(--muted);}
+  .modal{
+    position:fixed; inset:0; background:rgba(5,7,12,.78); backdrop-filter:blur(4px);
+    display:none; align-items:flex-start; justify-content:center; overflow:auto; z-index:50; padding:30px 14px;
+  }
+  .modal.show{display:flex;}
+  .modal-card{
+    background:var(--card); border:1px solid var(--gold); border-radius:16px;
+    width:min(860px,100%); padding:20px;
+  }
+  .modal-card h2{font-size:1.05rem; color:var(--gold2); margin-bottom:4px;}
+  .modal-card .msub{font-size:.76rem; color:var(--muted); margin-bottom:14px;}
+  .block{border:1px solid var(--line); border-radius:12px; margin-bottom:12px; background:var(--bg2);}
+  .block .bhead{
+    display:flex; align-items:center; gap:9px; padding:9px 12px; border-bottom:1px solid var(--line);
+  }
+  .block .bhead b{font-size:.8rem;}
+  .block .bhead .count{font-size:.68rem; color:var(--muted); margin-left:auto; margin-right:8px;}
+  .block pre{
+    padding:12px; font-family:Consolas,Menlo,monospace; font-size:.74rem; line-height:1.55;
+    color:var(--txt); white-space:pre-wrap; word-break:break-word; max-height:240px; overflow:auto;
+  }
+  .copy-btn{
+    background:transparent; border:1px solid var(--line); border-radius:8px;
+    color:var(--txt); font-size:.72rem; padding:5px 11px; cursor:pointer; transition:.15s;
+  }
+  .copy-btn:hover{border-color:var(--gold); color:var(--gold2);}
+  .close-row{display:flex; justify-content:flex-end; margin-top:6px;}
+  #toast{
+    position:fixed; bottom:74px; left:50%; transform:translateX(-50%);
+    background:var(--card2); border:1px solid var(--gold); color:var(--txt);
+    border-radius:10px; padding:10px 18px; font-size:.8rem; opacity:0;
+    pointer-events:none; transition:opacity .25s; z-index:60; max-width:90%;
+  }
+  #toast.show{opacity:1;}
+</style>
+</head>
+<body>
+
+<header class="banner">
+  <div class="banner-top">
+    <div>
+      <h1>🎶 SPAx STUDIO <span>— Générateur de prompts Suno v6</span></h1>
+      <p class="sub"><b style="color:var(--gold2)">Daniel LOUISE-ADELE Software</b> · Kit complet de prompts · rendu 100 % organique, vivant et anti-Suno · Custom Mode</p>
+    </div>
+    <div class="presets">
+      <button id="p-funk" title="Préréglage rapide Mode B">⚡ Funk-Jazz</button>
+      <button id="p-cine" title="Préréglage rapide Mode C">🎬 Cinématique</button>
+      <button id="p-loop" title="Préréglage Mode D">🎧 Mode D · Boucle Ableton</button>
+      <button id="p-reset" class="danger" title="Tout effacer">♻ Réinitialiser</button>
+    </div>
+  </div>
+</header>
+
+<main class="layout">
+
+  <aside class="panel">
+    <h3 style="font-size:.85rem;color:var(--gold2)">Mode de création</h3>
+    <div class="modes" id="modes"></div>
+    <div class="gauge-wrap">
+      <div class="gauge">
+        <svg width="120" height="120">
+          <circle class="track" cx="60" cy="60" r="42"></circle>
+          <circle class="bar" id="gaugeBar" cx="60" cy="60" r="42"></circle>
+        </svg>
+        <div class="pct" id="gaugePct">0%</div>
+      </div>
+      <div class="gauge-caption" id="gaugeCaption">0 / 0 questions</div>
+      <div class="gauge-caption" id="gaugeLeft">Restantes : 0</div>
+    </div>
+    <div class="minisum" id="minisum"></div>
+  </aside>
+
+  <section class="panel">
+    <div class="tabs" id="tabs"></div>
+
+    <div class="rules" id="panelRules" style="display:none">
+      <h3>Volet « Production &amp; Mixage Organique Anti-Suno » — 5 règles invariables, toujours appliquées</h3>
+      <div class="rule"><span class="tick">✔</span><div><b>1. Dynamique &amp; Compression</b> — attaques naturelles préservées, jeu respirant façon prise live, zéro pompage numérique.<code>tape saturation, natural dynamic range, preserved transients, no digital compression pumping</code></div></div>
+      <div class="rule"><span class="tick">✔</span><div><b>2. Équilibre des Niveaux</b> — dosage naturel entre les pistes, séparation nette des registres, espace dédié aux solistes.<code>distinct instrument separation, clear register balance</code></div></div>
+      <div class="rule"><span class="tick">✔</span><div><b>3. Stabilité de l'Espace &amp; Réverbération</b> — réverbération ambiante uniforme et strictement constante du début à la fin.<code>constant uniform spatial hall reverb</code></div></div>
+      <div class="rule"><span class="tick">✔</span><div><b>4. Image Stéréo &amp; Panoramique</b> — basse, contrebasse, kick et voix lead au centre ; guitares, claviers, cuivres et percussions en largeur stéréo.<code>centered bass, centered solid kick drum, guitars panned left, keys panned right, wide stereo overheads</code></div></div>
+      <div class="rule"><span class="tick">✔</span><div><b>5. Grain Organique Anti-Suno</b> — son boisé, analogique, vintage chaleureux, zéro sonorité MIDI synthétique.<code>warm analog studio production, human live feel</code></div></div>
+    </div>
+
+    <div id="qlist"></div>
+
+    <div id="panelExport" style="display:none">
+      <p style="font-size:.82rem;color:var(--muted);margin-bottom:12px;line-height:1.6">
+        Le livrable final est composé de <b style="color:var(--txt)">5 blocs indépendants</b>, prêts à copier-coller dans Suno :<br>
+        1 · Titre du morceau &nbsp;·&nbsp; 2 · Style of Music (≤ 1 000 caractères) &nbsp;·&nbsp; 3 · Exclude Styles &nbsp;·&nbsp; 4 · Lyrics / Instructions d'arrangement &nbsp;·&nbsp; 5 · Réglages Suno.
+      </p>
+      <button class="btn" id="btnExportCenter">✦ Générer avec Suno</button>
+    </div>
+  </section>
+
+  <aside class="panel">
+    <div class="recap">
+      <h3>Vos choix (en cours)</h3>
+      <ul id="recapList"><li class="empty">Aucun choix pour l'instant.</li></ul>
+    </div>
+    <div class="sliders">
+      <div class="slider-row">
+        <label>Weirdness (Étrangeté) <output id="outW">12 %</output></label>
+        <input type="range" id="sliderW" min="0" max="100" value="12">
+        <small>Recommandé SPAx+ : 10 % à 15 %</small>
+      </div>
+      <div class="slider-row">
+        <label>Style Influence <output id="outI">90 %</output></label>
+        <input type="range" id="sliderI" min="0" max="100" value="90">
+        <small>Recommandé SPAx+ : 85 % à 95 %</small>
+      </div>
+    </div>
+  </aside>
+</main>
+
+<footer>
+  <span class="status" id="statusLine"></span>
+  <span class="spacer"></span>
+  <button class="btn ghost" id="btnSave">💾 Sauvegarder</button>
+  <button class="btn ghost" id="btnRefine">🔁 Améliorer le prompt</button>
+  <button class="btn ghost" id="btnSunoFooter">☁️ Suno</button>
+  <button class="btn" id="btnGenerate">✦ Générer avec Suno</button>
+</footer>
+
+<div class="modal" id="modal">
+  <div class="modal-card">
+    <h2>Livrable SPAx+ — prêt pour Suno v6</h2>
+    <p class="msub">Copie chaque bloc indépendamment, puis applique les réglages du bloc 5 dans l'interface Suno (Custom Mode activé, « Personalize / My Taste » désactivé).</p>
+    <div id="blocks"></div>
+    <div class="close-row" style="justify-content:flex-start; gap:8px; margin-top:10px; flex-wrap:wrap;">
+      <button class="btn ghost" id="btnSunoWeb">☁️ Envoyer vers Suno</button>
+      <button class="btn ghost" id="btnMcpClaude">🤖 Claude @Suno</button>
+      <button class="btn ghost" id="btnMcpChatGPT">🤖 ChatGPT @Suno</button>
+      <button class="btn ghost" id="btnMcpGemini">🤖 Gemini @Suno</button>
+    </div>
+    <div class="close-row" style="margin-top:8px;"><button class="btn ghost" id="btnCloseModal">Fermer</button></div>
+  </div>
+</div>
+
+<div class="modal" id="refineModal">
+  <div class="modal-card">
+    <h2>🔁 Amélioration du prompt</h2>
+    <p class="msub">Le rendu Suno n'est pas à la hauteur ? Décris ce qui ne va pas et/ou choisis des orientations : SPAx Studio réoriente tes réponses, ajuste Étrangeté / Influence du style, puis te redonne les 4 blocs corrigés (Style, Exclude Styles, Lyrics, Réglages).</p>
+    <div style="margin-bottom:12px;">
+      <b style="font-size:.8rem;">Ce qui ne va pas dans le résultat Suno</b>
+      <textarea id="refineText" rows="3" placeholder="Ex : la guitare sonne trop synthétique, le solo arrive trop tard, la réverbération change en cours de morceau…" style="width:100%; margin-top:6px; background:var(--bg2); border:1px solid var(--line); border-radius:10px; color:var(--txt); padding:9px; font-family:inherit; font-size:.8rem; resize:vertical;"></textarea>
+    </div>
+    <div style="margin-bottom:12px;">
+      <b style="font-size:.8rem;">Orientations de correction</b>
+      <div id="refineChips" style="display:flex; flex-wrap:wrap; gap:7px; margin-top:7px;"></div>
+      <div id="refineDescs" style="margin-top:8px; font-size:.72rem; color:var(--muted);"></div>
+    </div>
+    <div style="display:flex; gap:10px; margin-bottom:6px; flex-wrap:wrap;">
+      <button class="btn" id="btnApplyRefine">✦ Régénérer les blocs corrigés</button>
+      <button class="btn ghost" id="btnClearRefine" style="display:none;">Effacer le feedback</button>
+    </div>
+    <div id="refineReport"></div>
+    <div id="refineBlocks"></div>
+    <div class="close-row"><button class="btn ghost" id="btnCloseRefine">Fermer</button></div>
+  </div>
+</div>
+
+<div id="toast"></div>
+
+<script>
+"use strict";
+
+/* ============================================================
+   Données de référence (issues du Fichier Maître SPAx+ / Suno v6)
+   ============================================================ */
+
+var SKEY = "spaxStudio_v1";
+
+var ORGANIC = "tape saturation, natural dynamic range, preserved transients, no digital compression pumping, distinct instrument separation, clear register balance, constant uniform spatial hall reverb, centered bass, centered solid kick drum, guitars panned left, keys panned right, wide stereo overheads, warm analog studio production, human live feel";
+
+var EXCLUDE_BASE = "vocals, singing, voice, generic Suno sound, robotic MIDI playing, excessive quantization, generic repetitive loops, changing reverb levels, electronic compression pumping, modern EDM, EDM drops, techno, heavy metal, synth bass, electronic drums, autotune, narrow stereo field, mono mix, collapsed stereo image, centered muddy mix";
+
+var CATS = [
+  { id:"creation",   label:"🎛 Création" },
+  { id:"instruments",label:"🎸 Instruments" },
+  { id:"structure",  label:"🥁 Structure & Solos" },
+  { id:"production", label:"🎚 Production" },
+  { id:"voix",       label:"🎤 Voix & Lyrics" },
+  { id:"export",     label:"📤 Export Suno" }
+];
+
+var MODES = [
+  { id:"A", name:"⚡ Flash / Rapide", desc:"5 à 8 questions — ~1 minute" },
+  { id:"B", name:"🎛 Intermédiaire", desc:"12 à 19 questions — recommandé" },
+  { id:"C", name:"🔬 Avancé / Sur-mesure", desc:"max 25 questions ciblées" },
+  { id:"D", name:"🎧 Audio / Source externe", desc:"boucle Ableton / DAW" }
+];
+
+var GENRES = [
+  ["Jazz-funk","jazz-funk"],["Soul 70s","70s soul"],["Blues organique","organic blues"],
+  ["Jazz fusion","jazz fusion"],["Funk groove","funk"],["Bossa nova","bossa nova"],
+  ["Cinématique soul","cinematic soul"],["Rock organique 70s","organic 70s rock"],
+  ["Afrobeat organique","organic afrobeat"],["Lo-fi live session","live lo-fi session"],
+  ["Gospel organique","organic gospel"],["Latin jazz","latin jazz"]
+];
+var FUSIONS = [
+  ["Afrobeat","afrobeat"],["Nu-jazz","nu-jazz"],["Hip-hop live (sans autotune)","live hip-hop"],
+  ["Folk","folk"],["Funk 80s","80s funk"],["Trip-hop organique","organic trip-hop"]
+];
+var MOODS = [
+  ["Chaleureux & feutré","warm and intimate"],["Nocturne","nocturnal late-night"],
+  ["Énergique","energetic and driving"],["Mélancolique","melancholic"],
+  ["Groove festif","festive groovy"],["Cinématique épique","cinematic and epic"],
+  ["Méditatif","meditative"],["Sensuel","sensual and smooth"]
+];
+var TEMPOS = [
+  ["Lent — 70 à 85 BPM","slow tempo 70-85 BPM"],
+  ["Modéré — 90 à 110 BPM","moderate tempo 90-110 BPM"],
+  ["Rapide — 115 à 130 BPM","fast tempo 115-130 BPM"],
+  ["Variable avec montées dynamiques","variable tempo with dynamic builds"]
+];
+var DUREES = [
+  ["~2 minutes","around 2 minutes"],["~3 minutes","around 3 minutes"],
+  ["3 min 30","around 3 minutes 30"],["~5 minutes","around 5 minutes"]
+];
+var VOIX = [
+  ["Instrumental","instrumental, no vocals"],
+  ["Voix lead féminine","female lead vocals"],
+  ["Voix lead masculine","male lead vocals"],
+  ["Chœur seulement (pas de lead)","backing choir only, no lead vocals"]
+];
+var AXES = [
+  ["Axe Mélodie — le thème de l'enregistrement devient la mélodie principale","use the recorded theme as the main melody of the track"],
+  ["Axe Timbre / Texture — le grain de l'enregistrement devient la matière de l'accompagnement","use the timbre, grain and texture of the recording as the seed for the accompaniment and arrangement"]
+];
+var SECTIONS = [
+  ["Intro","Intro"],["Couplet","Verse"],["Refrain","Chorus"],["Pont","Bridge"],
+  ["Solo","Solo"],["Breakdown","Breakdown"],["Outro","Outro"]
+];
+var INTERPLAY = [
+  ["Questions-réponses entre instruments","call and response between instruments"],
+  ["Contrepoints entrelacés","interweaving counterpoints"],
+  ["Complémentarité rythmique serrée","tight rhythmic complementarity"],
+  ["Dialogue soliste / accompagnement feutré","soloist dialoguing over understated backing"]
+];
+var SOLOS = [
+  ["Guitare — 16 mesures","16-bar electric guitar solo"],
+  ["Guitare — 32 mesures","32-bar electric guitar solo"],
+  ["Claviers — 16 mesures","16-bar keys solo"],
+  ["Basse — 8 mesures","8-bar bass solo"],
+  ["Saxophone — 16 mesures","16-bar saxophone solo"],
+  ["Cuivres — 16 mesures","16-bar horn solo"]
+];
+var PANNING = [
+  ["Classique SPAx","centered bass, centered solid kick drum, guitars panned left, keys panned right, wide stereo overheads, centered lead vocals"],
+  ["Large symétrique","centered bass and kick, wide symmetrical stereo placement, wide stereo overheads"],
+  ["Intimiste centré","close warm mics, subtle stereo width, centered core instruments"]
+];
+var SOUNDDESIGN = [
+  ["Crackle de vinyle","subtle vinyl crackle texture"],
+  ["Nappes analogiques","warm analog synth pads"],
+  ["Ambiance de studio","subtle studio room ambience"],
+  ["Résonances de salle","natural hall resonances"]
+];
+var TRANSITIONS = [
+  ["Montées progressives","gradual dynamic builds"],
+  ["Cassures sèches","abrupt dry breaks"],
+  ["Fondus enchaînés","seamless segues between sections"]
+];
+var OUTROS = [
+  ["Résolution naturelle (sans coupure brusque)","natural resolution, no abrupt cut"],
+  ["Fade out","natural fade out"],
+  ["Final en crescendo","crescendo ending"]
+];
+var REVERBS = [
+  ["Hall constant","constant uniform spatial hall reverb"],
+  ["Room intimiste","small intimate dry room ambience"],
+  ["Scène live large","wide live stage ambience"]
+];
+
+var INSTRUMENTS = [
+  { fr:"Claviers / Rhodes", en:"keys", sugg:[
+    ["Rhodes chaud façon 70s","warm 70s Fender Rhodes"],
+    ["Wurlitzer brillant","bright Wurlitzer electric piano"]]},
+  { fr:"Orgue", en:"organ", sugg:[
+    ["Hammond B3 avec growl","Hammond B3 organ with drawbar growl"]]},
+  { fr:"Piano acoustique", en:"acoustic piano", sugg:[
+    ["Voicings jazz feutrés","felted jazz piano voicings"],
+    ["Piano percussif 70s","percussive 70s acoustic piano"]]},
+  { fr:"Guitare électrique", en:"electric guitar", sugg:[
+    ["Lyrique style Santana","lyrical electric guitar in the style of Santana"],
+    ["Jazz smooth style George Benson","smooth jazz guitar in the style of George Benson"],
+    ["Funk méchouillé","muted funky rhythm guitar"],
+    ["Crunch vintage à lampes","crunchy vintage tube-amp electric guitar"]]},
+  { fr:"Guitare acoustique", en:"acoustic guitar", sugg:[
+    ["Fingerstyle chaleureux","warm fingerstyle acoustic guitar"],
+    ["Bossa cordes nylon","nylon-string bossa nova guitar"]]},
+  { fr:"Basse", en:"bass", sugg:[
+    ["Électrique passive groovy","groovy passive electric bass"],
+    ["Contrebasse","upright acoustic double bass"],
+    ["Doigté rond et profond","deep round fingered electric bass"]]},
+  { fr:"Batterie", en:"drums", sugg:[
+    ["Jazz aux balais","organic jazz drum kit with brushed snare"],
+    ["Funk pocket","tight pocket funk drums"],
+    ["Kit live organique","natural live drum kit with room feel"]]},
+  { fr:"Percussions", en:"percussion", sugg:[
+    ["Congas & shakers","percussive congas and shakers"],
+    ["Textures de main subtiles","subtle hand percussion texture"]]},
+  { fr:"Cuivres", en:"horns", sugg:[
+    ["Section chaleureuse","warm horn section"],
+    ["Trompette bouchée (sourdine)","muted jazz trumpet"]]},
+  { fr:"Saxophone", en:"saxophone", sugg:[
+    ["Ténor soul","soulful tenor saxophone"],
+    ["Alto aérien","breathy alto saxophone"]]},
+  { fr:"Cordes", en:"strings", sugg:[
+    ["Nappes de cordes chaudes","warm string ensemble"],
+    ["Violoncelle solo","solo cello"]]},
+  { fr:"Flûte", en:"flute", sugg:[
+    ["Flûte jazz aérienne","airy jazz flute"]]}
+];
+
+/* ============================================================
+   État
+   ============================================================ */
+
+var state = { mode:"B", answers:{}, weirdness:12, influence:90, feedback:{ text:"", tags:[] } };
+var activeCat = "creation";
+var openQ = null;
+var tempMulti = {};
+
+function save(){
+  try{ localStorage.setItem(SKEY, JSON.stringify(state)); }catch(e){}
+}
+function load(){
+  try{
+    var raw = localStorage.getItem(SKEY);
+    if(raw){
+      var s = JSON.parse(raw);
+      if(s && s.answers){ state = s; }
+    }
+  }catch(e){}
+}
+
+function ans(id){ return state.answers[id] || null; }
+function val(id){ var a = ans(id); return a ? a.value : ""; }
+function multiLabels(id){ var a = ans(id); return a && a.labels ? a.labels : []; }
+function isInstrumental(){
+  var v = val("voice");
+  return !v || v.indexOf("no vocals") !== -1;
+}
+
+/* ============================================================
+   Construction dynamique de la série de questions
+   ============================================================ */
+
+function Q(id, cat, title, hint, opts, extra){
+  var q = { id:id, cat:cat, title:title, hint:hint, opts:opts||[], free:false, optional:false, multi:false };
+  if(extra){ for(var k in extra){ q[k] = extra[k]; } }
+  return q;
+}
+function o2(p){ return {label:p[0], value:p[1]}; }
+
+function buildQuestions(mode){
+  var qs = [];
+  if(mode === "D"){
+    qs.push(Q("axis","creation","Axe d'utilisation de la boucle","Question obligatoire : comment exploiter l'enregistrement externe ?", AXES.map(o2)));
+    qs.push(Q("loopdesc","creation","Décris la boucle / l'idée","Genre, ambiance ou référence de ton enregistrement.", [], {free:true, placeholder:"Ex : boucle Ableton funk 105 BPM, basse ronde, claviers mats…"}));
+  } else {
+    qs.push(Q("genre","creation","Idée générale / genre principal","Le cœur stylistique du morceau.", GENRES.map(o2), {free:true, placeholder:"Ou décris ton idée en quelques mots"}));
+  }
+  if(mode === "C"){
+    qs.push(Q("fusion","creation","Fusion de genres","Genre(s) à fusionner avec le cœur stylistique.", FUSIONS.map(o2), {free:true, placeholder:"Ex : jazz-funk × afrobeat"}));
+  }
+  qs.push(Q("mood","creation","Ambiance / mood","L'atmosphère générale du morceau.", MOODS.map(o2), {free:true}));
+  qs.push(Q("duration","creation","Durée globale du morceau","Cible temporelle explicite.", DUREES.map(o2)));
+  qs.push(Q("voice","voix","Voix ou instrumental ?","", VOIX.map(o2)));
+
+  var maxI = mode==="A" ? 4 : mode==="B" ? 6 : mode==="D" ? 6 : 8;
+  qs.push(Q("instruments","instruments","Instruments de la session","Sélectionne tes instruments (max "+maxI+").", INSTRUMENTS.map(function(i){return {label:i.fr, value:i.en};}), {multi:true, max:maxI}));
+
+  if(mode !== "A"){
+    qs.push(Q("lyricsnotes","voix","Instructions Lyrics / arrangement (optionnel)","Texte libre inséré au début du bloc Lyrics de Suno.", [], {free:true, optional:true, placeholder:"Ex : thème de 4 mesures, pas de paroles écrites, onomatopées sur le refrain…"}));
+  }
+
+  qs.push(Q("tempo","creation","Tempo & dynamique","", TEMPOS.map(o2), {free:true}));
+
+  if(mode !== "A"){
+    qs.push(Q("structure","structure","Architecture du morceau","Sections chronologiques (l'ordre de sélection = l'ordre de jeu).", SECTIONS.map(o2), {multi:true}));
+    qs.push(Q("interplay","structure","Jeu entre instruments","Questions-réponses, contrepoints, complémentarité…", INTERPLAY.map(o2), {free:true}));
+    qs.push(Q("solo","structure","Solos — instrument soliste & durée en mesures","", SOLOS.map(o2), {free:true, placeholder:"Ex : guitare — 24 mesures, accompagnement feutré"}));
+  }
+  if(mode === "C"){
+    qs.push(Q("sounddesign","production","Sound design — textures & effets","", SOUNDDESIGN.map(o2), {free:true}));
+    qs.push(Q("transitions","production","Transitions dynamiques","", TRANSITIONS.map(o2), {free:true}));
+    qs.push(Q("outrostyle","structure","Breaks & final","", OUTROS.map(o2), {free:true}));
+  }
+  if(mode !== "A"){
+    qs.push(Q("panning","production","Image stéréo & panoramique","Répartition gauche / droite / centre.", PANNING.map(o2), {free:true}));
+    if(mode === "C"){
+      qs.push(Q("reverb","production","Espace sonore & réverbération","", REVERBS.map(o2), {free:true}));
+    }
+  }
+
+  /* Questions dynamiques : timbre & influence pour chaque instrument sélectionné */
+  var idx = -1, pos, i, j;
+  for(i=0;i<qs.length;i++){ if(qs[i].id==="instruments"){ idx=i; break; } }
+  pos = idx+1;
+  var sel = multiLabels("instruments");
+  sel.forEach(function(name){
+    var inst = null;
+    for(j=0;j<INSTRUMENTS.length;j++){ if(INSTRUMENTS[j].fr===name){ inst=INSTRUMENTS[j]; break; } }
+    if(!inst) return;
+    qs.splice(pos++, 0, Q("instr:"+name, "instruments", "Timbre & influence — "+name, "Définition précise du timbre et une référence de jeu / style.",
+      inst.sugg.map(o2), {free:true, placeholder:"Ex : Rhodes chaud façon 70s, jeu lyrique…"}));
+  });
+
+  return qs;
+}
+
+/* ============================================================
+   Helpers DOM
+   ============================================================ */
+
+function el(tag, cls, text){
+  var e = document.createElement(tag);
+  if(cls) e.className = cls;
+  if(text !== undefined && text !== null) e.textContent = text;
+  return e;
+}
+function toast(msg){
+  var t = document.getElementById("toast");
+  t.textContent = msg;
+  t.classList.add("show");
+  clearTimeout(toast._h);
+  toast._h = setTimeout(function(){ t.classList.remove("show"); }, 2600);
+}
+function copyText(txt, btn){
+  function ok(){ var old = btn.textContent; btn.textContent = "✓ Copié"; setTimeout(function(){ btn.textContent = old; }, 1400); }
+  function fallback(){
+    var ta = document.createElement("textarea");
+    ta.value = txt; ta.style.position = "fixed"; ta.style.opacity = "0";
+    document.body.appendChild(ta); ta.select();
+    try{ document.execCommand("copy"); ok(); }catch(e){ toast("Copie impossible — sélectionne le texte manuellement."); }
+    ta.remove();
+  }
+  if(navigator.clipboard && navigator.clipboard.writeText){
+    navigator.clipboard.writeText(txt).then(ok, fallback);
+  } else { fallback(); }
+}
+
+/* ============================================================
+   Rendu
+   ============================================================ */
+
+function render(){
+  var qs = buildQuestions(state.mode);
+  renderModes();
+  renderTabs();
+  renderGauge(qs);
+  renderCenter(qs);
+  renderRecap();
+  renderStatus(qs);
+}
+
+function renderModes(){
+  var box = document.getElementById("modes");
+  box.innerHTML = "";
+  MODES.forEach(function(m){
+    var b = el("button","mode-btn"+(state.mode===m.id?" active":""));
+    var wrap = el("div");
+    wrap.appendChild(el("div", null, m.name));
+    wrap.appendChild(el("small", null, m.desc));
+    b.appendChild(wrap);
+    b.addEventListener("click", function(){ state.mode = m.id; openQ = null; save(); render(); });
+    box.appendChild(b);
+  });
+}
+
+function renderTabs(){
+  var box = document.getElementById("tabs");
+  box.innerHTML = "";
+  CATS.forEach(function(c){
+    var b = el("button", activeCat===c.id?"active":"", c.label);
+    b.addEventListener("click", function(){ activeCat = c.id; openQ = null; render(); });
+    box.appendChild(b);
+  });
+}
+
+function renderGauge(qs){
+  var total = qs.length, done = qs.filter(function(q){ return !!state.answers[q.id]; }).length;
+  var C = 2*Math.PI*42;
+  var bar = document.getElementById("gaugeBar");
+  bar.style.strokeDasharray = C;
+  bar.style.strokeDashoffset = C*(1-done/total);
+  document.getElementById("gaugePct").textContent = (total?Math.round(done/total*100):0)+"%";
+  document.getElementById("gaugeCaption").textContent = done+" / "+total+" questions";
+  document.getElementById("gaugeLeft").textContent = "Restantes : "+(total-done);
+
+  var g = ans("genre") || ans("loopdesc");
+  var mini = "Mode <b>"+state.mode+"</b>";
+  if(g) mini += " · <b>"+g.label+"</b>";
+  if(ans("mood")) mini += " · "+ans("mood").label;
+  if(ans("duration")) mini += " · <b>"+ans("duration").label+"</b>";
+  document.getElementById("minisum").innerHTML = mini;
+}
+
+function firstOpen(qs){
+  for(var i=0;i<qs.length;i++){ if(!state.answers[qs[i].id]) return qs[i]; }
+  return null;
+}
+
+function renderCenter(qs){
+  document.getElementById("panelRules").style.display = activeCat==="production" ? "block" : "none";
+  document.getElementById("panelExport").style.display = activeCat==="export" ? "block" : "none";
+  var list = document.getElementById("qlist");
+  list.innerHTML = "";
+  if(activeCat === "export") return;
+
+  var open = firstOpen(qs);
+  var num = 0;
+  qs.forEach(function(q){
+    num++;
+    if(q.cat !== activeCat) return;
+    list.appendChild(renderQuestion(q, num, qs, open));
+  });
+  if(!list.children.length){
+    var p = el("p", null, "Aucune question dans cet onglet pour le mode "+state.mode+".");
+    p.style.cssText = "font-size:.78rem;color:var(--muted)";
+    list.appendChild(p);
+  }
+}
+
+function renderQuestion(q, num, qs, open){
+  var answered = !!state.answers[q.id];
+  var gi = qs.indexOf(q);
+  var unlocked = true, i;
+  for(i=0;i<gi;i++){ if(!state.answers[qs[i].id]){ unlocked = false; break; } }
+  var isOpen = (unlocked && !answered && open && open.id===q.id) || (openQ===q.id && unlocked);
+
+  var card = el("div","qcard"+(answered?" done":"")+(isOpen?" open":"")+(unlocked?"":" locked"));
+
+  var head = el("div","qhead");
+  head.appendChild(el("div","qnum", answered?"✓":String(num)));
+  var tbox = el("div");
+  tbox.appendChild(el("div","qtitle", q.title));
+  if(q.hint) tbox.appendChild(el("span","qhint", q.hint));
+  head.appendChild(tbox);
+  head.appendChild(el("div","qstate", answered?"— cliquer pour modifier —":(unlocked?"à répondre":"🔒 verrouillée")));
+  card.appendChild(head);
+
+  if(!unlocked){
+    card.appendChild(el("div","lockmsg","Réponds d'abord aux questions précédentes de la série."));
+    return card;
+  }
+
+  if(answered && !isOpen){
+    var a = state.answers[q.id];
+    var txt = a.labels ? a.labels.join(" → ") : a.label;
+    card.appendChild(el("div","chosen","▸ "+txt));
+  }
+
+  if(isOpen){
+    var body = el("div","qbody");
+    if(q.multi){
+      if(!tempMulti[q.id]) tempMulti[q.id] = a_labels(q.id);
+      var opts = el("div","opts");
+      q.opts.forEach(function(o){
+        var b = el("button","opt"+(tempMulti[q.id].indexOf(o.label)!==-1?" sel":""), o.label);
+        b.addEventListener("click", function(){
+          var arr = tempMulti[q.id];
+          var k = arr.indexOf(o.label);
+          if(k!==-1) arr.splice(k,1);
+          else{
+            if(q.max && arr.length >= q.max){ toast("Maximum "+q.max+" éléments."); return; }
+            arr.push(o.label);
+          }
+          b.classList.toggle("sel");
+        });
+        opts.appendChild(b);
+      });
+      body.appendChild(opts);
+      var row = el("div","free-row");
+      var ok = el("button","btn","Valider ("+tempMulti[q.id].length+")");
+      ok.addEventListener("click", function(){
+        if(!tempMulti[q.id].length){ toast("Sélectionne au moins un élément."); return; }
+        var labels = tempMulti[q.id].slice();
+        var values = labels.map(function(l){
+          for(var i=0;i<q.opts.length;i++){ if(q.opts[i].label===l) return q.opts[i].value; }
+          return l;
+        });
+        state.answers[q.id] = { labels:labels, value:values.join(", ") };
+        afterAnswer(q, qs);
+      });
+      row.appendChild(ok);
+      body.appendChild(row);
+    } else {
+      var opts2 = el("div","opts");
+      q.opts.forEach(function(o){
+        var b = el("button","opt", o.label);
+        b.addEventListener("click", function(){
+          state.answers[q.id] = { label:o.label, value:o.value };
+          afterAnswer(q, qs);
+        });
+        opts2.appendChild(b);
+      });
+      body.appendChild(opts2);
+      if(q.free || q.opts.length===0){
+        var row2 = el("div","free-row");
+        var inp = el("input"); inp.type="text";
+        inp.placeholder = q.placeholder || "Texte libre…";
+        var ok2 = el("button","btn","Valider");
+        ok2.addEventListener("click", function(){
+          var v = inp.value.trim();
+          if(!v){ toast("Saisis un texte ou choisis une option."); return; }
+          state.answers[q.id] = { label:v, value:v };
+          afterAnswer(q, qs);
+        });
+        inp.addEventListener("keydown", function(e){ if(e.key==="Enter") ok2.click(); });
+        row2.appendChild(inp);
+        row2.appendChild(ok2);
+        if(q.optional){
+          var skip = el("button","btn ghost","Passer");
+          skip.addEventListener("click", function(){
+            state.answers[q.id] = { label:"— (passé)", value:"" };
+            afterAnswer(q, qs);
+          });
+          row2.appendChild(skip);
+        }
+        body.appendChild(row2);
+      }
+    }
+    card.appendChild(body);
+  }
+
+  head.addEventListener("click", function(){
+    if(!answered){ return; }
+    openQ = (openQ===q.id) ? null : q.id;
+    if(openQ && q.multi) tempMulti[q.id] = a_labels(q.id);
+    render();
+  });
+
+  return card;
+}
+function a_labels(id){ var a=ans(id); return a&&a.labels ? a.labels.slice() : []; }
+
+function afterAnswer(q, qs){
+  openQ = null;
+  tempMulti = {};
+  save();
+  var next = firstOpen(qs);
+  if(!next){
+    toast("Questionnaire complet ✦ Génère tes 5 blocs Suno !");
+  } else if(next.cat !== q.cat){
+    activeCat = next.cat;
+    toast("Série suivante : "+catLabel(next.cat));
+  }
+  render();
+}
+function catLabel(id){
+  for(var i=0;i<CATS.length;i++){ if(CATS[i].id===id) return CATS[i].label; }
+  return id;
+}
+
+function renderRecap(){
+  var ul = document.getElementById("recapList");
+  ul.innerHTML = "";
+  var any = false;
+  buildQuestions(state.mode).forEach(function(q){
+    var a = state.answers[q.id];
+    if(!a) return;
+    any = true;
+    var li = el("li");
+    li.appendChild(el("b", null, q.title));
+    li.appendChild(document.createTextNode(a.labels ? a.labels.join(" → ") : a.label));
+    ul.appendChild(li);
+  });
+  if(!any) ul.appendChild(el("li","empty","Aucun choix pour l'instant."));
+
+  document.getElementById("sliderW").value = state.weirdness;
+  document.getElementById("outW").textContent = state.weirdness+" %";
+  document.getElementById("sliderI").value = state.influence;
+  document.getElementById("outI").textContent = state.influence+" %";
+}
+
+function renderStatus(qs){
+  var total = qs.length, done = qs.filter(function(q){ return !!state.answers[q.id]; }).length;
+  document.getElementById("statusLine").textContent =
+    done===total ? "✦ Série complète — livrable prêt." : "Série progressive : "+(total-done)+" question(s) restante(s).";
+}
+
+/* ============================================================
+   Génération du livrable (5 blocs)
+   ============================================================ */
+
+function buildTitles(){
+  var g = ans("genre") || ans("loopdesc");
+  var m = ans("mood");
+  var gl = g ? g.label : "Session live";
+  var ml = m ? m.label : "Nocturne";
+  return [
+    gl+" "+ml.toLowerCase(),
+    "Nuit de "+gl.toLowerCase(),
+    gl+" — dernier set avant l'aube"
+  ];
+}
+
+/* ============================================================
+   Amélioration du prompt (itération après rendu Suno)
+   ============================================================ */
+
+var REFINE_OPTIONS = [
+  { id:"electronic", label:"Trop électronique / MIDI",
+    desc:"Le rendu sonne synthétique : on renforce le grain organique anti-Suno.",
+    tag:"raw organic acoustic playing, human micro-timing, no quantization, analog tape warmth, wooden vintage tone" },
+  { id:"reverb", label:"Réverbération instable",
+    desc:"L'espace sonore change en cours de morceau : on force un hall constant.",
+    tag:"constant uniform spatial hall reverb from first to last second" },
+  { id:"stereo", label:"Image stéréo trop étroite",
+    desc:"Tout est au centre : on élargit la scène stéréo (règle 4 SPAx+).",
+    tag:"wide stereo image, guitars panned left, keys panned right, wide stereo overheads, centered bass and kick" },
+  { id:"dynamics", label:"Manque de dynamique / énergie",
+    desc:"Le morceau est linéaire : on impose des contrastes et des respirations.",
+    tag:"strong dynamic contrasts, natural crescendos, preserved transients, breathing live band energy" },
+  { id:"solo", label:"Solo trop court / mal placé",
+    desc:"Le solo arrive trop tard ou n'existe pas : on le met à la bonne place avec la bonne durée.",
+    tag:"extended virtuosic solo section placed at the emotional peak of the arrangement, soloist clearly featured" },
+  { id:"separation", label:"Instruments pas assez distincts",
+    desc:"Ça manque de clarté : on réaffirme la séparation des registres (règle 2 SPAx+).",
+    tag:"clear instrument separation, distinct frequency pockets for each instrument, no frequency masking" },
+  { id:"flat", label:"Rendu trop plat / sur-comprimé",
+    desc:"Son écrasé type master radio : on interdit le pompage et la compression excessive.",
+    tag:"no brickwall limiting, natural dynamic range, breathing headroom, zero over-compression" },
+  { id:"tempo", label:"Tempo ou genre à réajuster",
+    desc:"L'orientation musicale n'est pas la bonne : Genre et Tempo sont rouverts à l'édition.",
+    tag:"" },
+  { id:"vocals", label:"Voix mal placée / trop présente",
+    desc:"La voix écrase les instruments : on la recadre dans le mix.",
+    tag:"lead vocals sitting naturally in the mix, backing instruments clearly audible, balanced vocal level" }
+];
+
+function feedbackText(){ return state.feedback ? state.feedback.text : ""; }
+function feedbackTags(){ return state.feedback ? state.feedback.tags : []; }
+function hasFeedback(){
+  return (feedbackText().replace(/\s+/g,"").length > 0) || feedbackTags().length > 0;
+}
+function refineStyleTags(){
+  var tags = feedbackTags(), out = [], i, j;
+  for(i=0;i<REFINE_OPTIONS.length;i++){
+    if(REFINE_OPTIONS[i].tag && tags.indexOf(REFINE_OPTIONS[i].id)!==-1){
+      out.push(REFINE_OPTIONS[i].tag);
+    }
+  }
+  return out;
+}
+
+function applyRefinement(){
+  if(!hasFeedback()){
+    toast("Décris ce qui ne va pas et/ou choisis au moins une orientation.");
+    return false;
+  }
+  var tags = feedbackTags(), report = [];
+  function has(t){ return tags.indexOf(t)!==-1; }
+
+  // 1 · Réorientation des réponses
+  if(has("electronic")){
+    setOne("panning", "Classique SPAx", PANNING[0][1]);
+    report.push("Grain organique renforcé (règle 5 SPAx+) · panoramique Classique SPAx");
+  }
+  if(has("reverb")){
+    setOne("reverb", "Hall constant", "constant uniform spatial hall reverb");
+    report.push("Réverbération forcée : hall constant du début à la fin (règle 3)");
+  }
+  if(has("stereo")){
+    setOne("panning", "Large symétrique", PANNING[1][1]);
+    report.push("Image stéréo élargie : panoramique Large symétrique (règle 4)");
+  }
+  if(has("dynamics") && !val("transitions")){
+    setOne("transitions", "Montées progressives", "gradual dynamic builds");
+    report.push("Dynamique : montées progressives ajoutées à l'arrangement");
+  }
+  if(has("solo")){
+    if(!val("solo")){
+      setOne("solo", "Guitare — 24 mesures, pic émotionnel", "24-bar solo at the emotional peak");
+    } else {
+      setOne("solo", val("solo")+" — placé au pic émotionnel", val("solo")+" placed at the emotional peak");
+    }
+    var secs = multiLabels("structure");
+    if(secs.indexOf("Solo")===-1){ secs.push("Solo"); setMulti("structure", secs); }
+    report.push("Solo allongé / repositionné au pic émotionnel de l'arrangement");
+  }
+  if(has("separation")){
+    if(!val("interplay")) setOne("interplay", "Séparation nette des registres", "clear register balance, distinct instrument separation");
+    report.push("Séparation des instruments réaffirmée (règle 2 SPAx+)");
+  }
+  if(has("tempo")){
+    activeCat = "creation";
+    openQ = state.answers["tempo"] ? "tempo" : (state.answers["genre"] ? "genre" : null);
+    report.push("Genre & Tempo rouverts à l'édition dans l'onglet Création");
+  }
+
+  // 2 · Réglages Étrangeté / Influence du style
+  var oldW = state.weirdness, oldI = state.influence;
+  if(has("electronic") || has("flat")){
+    state.weirdness = Math.min(state.weirdness, 10);
+    state.influence = Math.max(state.influence, 95);
+  } else {
+    state.weirdness = Math.min(Math.max(state.weirdness, 10), 12);
+    state.influence = Math.max(state.influence, 92);
+  }
+  if(state.weirdness!==oldW || state.influence!==oldI){
+    report.push("Réglages recalibrés : Étrangeté "+oldW+" % → "+state.weirdness+" % · Influence "+oldI+" % → "+state.influence+" %");
+  } else {
+    report.push("Réglages confirmés : Étrangeté "+state.weirdness+" % · Influence "+state.influence+" %");
+  }
+
+  state.refineReport = report;
+  state.refineApplied = true;
+  save();
+  render();
+  return true;
+}
+
+function generateRefineExport(){
+  return [
+    { icon:"🎸", title:"Style of Music (régénéré)", body:buildStyle(), counter:true, max:1000 },
+    { icon:"🚫", title:"Exclude Styles (régénéré)", body:buildExclude() },
+    { icon:"📝", title:"Lyrics / Instructions d'arrangement (régénéré)", body:buildLyrics() },
+    { icon:"⚙️", title:"Réglages Suno (régénérés)", body:buildSettings() }
+  ];
+}
+
+function renderRefine(){
+  var ta = document.getElementById("refineText");
+  if(document.activeElement !== ta) ta.value = feedbackText();
+
+  var chips = document.getElementById("refineChips");
+  chips.innerHTML = "";
+  var tags = feedbackTags();
+  REFINE_OPTIONS.forEach(function(o){
+    var b = el("button","opt"+(tags.indexOf(o.id)!==-1?" sel":""), o.label);
+    b.title = o.desc;
+    b.addEventListener("click", function(){
+      state.feedback = state.feedback || { text:"", tags:[] };
+      var i = state.feedback.tags.indexOf(o.id);
+      if(i===-1) state.feedback.tags.push(o.id); else state.feedback.tags.splice(i,1);
+      save(); renderRefine();
+    });
+    chips.appendChild(b);
+  });
+
+  var descs = document.getElementById("refineDescs");
+  descs.innerHTML = "";
+  REFINE_OPTIONS.forEach(function(o){
+    if(tags.indexOf(o.id)!==-1){
+      var p = el("div", null, "▸ "+o.desc);
+      p.style.fontSize = ".72rem"; p.style.color = "var(--muted)";
+      descs.appendChild(p);
+    }
+  });
+
+  document.getElementById("btnClearRefine").style.display = state.refineApplied ? "" : "none";
+
+  var rep = document.getElementById("refineReport");
+  rep.innerHTML = "";
+  if(state.refineApplied && state.refineReport && state.refineReport.length){
+    var card = el("div","block");
+    var head = el("div","bhead");
+    head.appendChild(el("b", null, "✦ Ce que SPAx Studio a réorienté"));
+    card.appendChild(head);
+    state.refineReport.forEach(function(line){
+      var p = el("div", null, "✔ "+line);
+      p.style.cssText = "padding:4px 12px; font-size:.72rem; color:var(--muted);";
+      card.appendChild(p);
+    });
+    card.style.marginBottom = "12px";
+    rep.appendChild(card);
+  }
+
+  var box = document.getElementById("refineBlocks");
+  box.innerHTML = "";
+  if(state.refineApplied){
+    generateRefineExport().forEach(function(b){
+      var div = el("div","block");
+      var head = el("div","bhead");
+      head.appendChild(el("b", null, b.icon+" "+b.title));
+      if(b.counter){
+        head.appendChild(el("span","count", b.body.length+" / "+b.max+" caractères"));
+      }
+      var cb = el("button","copy-btn","📋 Copier");
+      cb.addEventListener("click", function(){ copyText(b.body, cb); });
+      head.appendChild(cb);
+      div.appendChild(head);
+      var pre = el("pre"); pre.textContent = b.body;
+      div.appendChild(pre);
+      box.appendChild(div);
+    });
+  }
+}
+
+function openRefine(){
+  renderRefine();
+  document.getElementById("refineModal").classList.add("show");
+}
+
+function buildStyle(){
+  var s = "";
+  var genre = val("genre") || val("loopdesc") || "organic live studio session";
+  s += genre;
+  if(val("fusion")) s += " fused with "+val("fusion");
+  if(val("axis")) s += ", "+val("axis");
+  if(val("mood")) s += ", "+val("mood")+" atmosphere";
+  if(val("tempo")) s += ", "+val("tempo");
+  if(val("duration")) s += ", "+val("duration")+" track";
+
+  var sel = multiLabels("instruments");
+  if(sel.length){
+    var parts = sel.map(function(name){
+      var en = name, i;
+      for(i=0;i<INSTRUMENTS.length;i++){ if(INSTRUMENTS[i].fr===name){ en = INSTRUMENTS[i].en; break; } }
+      var d = ans("instr:"+name);
+      return en+" ("+(d && d.value ? d.value : "organic live playing")+")";
+    });
+    s += ", "+parts.join(", ");
+  }
+
+  var v = val("voice");
+  if(v && v.indexOf("no vocals")===-1) s += ", "+v;
+  else s += ", fully instrumental performance";
+
+  var dyn = [];
+  if(val("interplay")) dyn.push(val("interplay"));
+  if(val("solo")) dyn.push(val("solo"));
+  if(val("transitions")) dyn.push(val("transitions"));
+  if(val("outrostyle")) dyn.push(val("outrostyle"));
+  var secs = multiLabels("structure");
+  if(dyn.length) s += ", arrangement with "+dyn.join(", ");
+  if(secs.length) s += " ("+secs.join(" → ")+")";
+
+  s += ", "+ORGANIC;
+
+  var rtags = refineStyleTags();
+  if(rtags.length) s += ", "+rtags.join(", ");
+
+  var rv = val("reverb");
+  if(rv) s = s.replace("constant uniform spatial hall reverb", rv);
+
+  if(s.length > 1000){
+    s = s.slice(0, 997).replace(/[\s,]+\S*$/, "") + "...";
+  }
+  return s;
+}
+
+function buildExclude(){
+  var v = val("voice");
+  var instrumental = !v || v.indexOf("no vocals")!==-1;
+  if(instrumental) return EXCLUDE_BASE;
+  return EXCLUDE_BASE.replace("vocals, singing, voice, ", "");
+}
+
+function buildLyrics(){
+  var out = [];
+  var notes = val("lyricsnotes");
+  if(notes){ out.push(notes, ""); }
+  var pan = val("panning") || PANNING[0].value;
+  var secs = multiLabels("structure");
+  var voice = val("voice") || "instrumental";
+
+  if(!secs.length){
+    out.push("[Intro — 8 bars, wide stereo image, "+pan+", constant hall reverb]");
+    out.push("[Main Theme — full dynamic groove, clear instrument separation and tape saturation]");
+    out.push("[Solo / Interplay — 16 bars, virtuosic improvisation with tight backing dynamics]");
+    out.push("[Breakdown — rhythmic interplay, spatial overheads and warm bass]");
+    out.push("[Outro — fading out naturally with constant spatial hall reverb trail]");
+    return out.join("\n");
+  }
+
+  var soloLine = "[Solo — "+(val("solo")||"16 bars solo")+", tight understated backing dynamics]";
+  var outroTail = val("outrostyle")||"fading out naturally";
+
+  secs.forEach(function(sec){
+    if(sec==="Intro")        out.push("[Intro — 8 bars, wide stereo image, "+pan+", constant hall reverb]");
+    else if(sec==="Verse")   out.push("[Verse — "+voice+", clear instrument separation and natural dynamics]");
+    else if(sec==="Chorus")  out.push("[Chorus — full dynamic groove, tape saturation, distinct instrument separation]");
+    else if(sec==="Bridge")  out.push("[Bridge — dynamic shift, preserved transients, breathing live feel]");
+    else if(sec==="Solo")    out.push(soloLine);
+    else if(sec==="Breakdown") out.push("[Breakdown — rhythmic interplay, spatial overheads and warm bass]");
+    else if(sec==="Outro")   out.push("[Outro — "+outroTail+", constant spatial hall reverb trail]");
+  });
+  return out.join("\n");
+}
+
+function buildSettings(){
+  var lines = [];
+  lines.push("Custom Mode : ACTIVÉ");
+  lines.push("Personalize / My Taste : DÉSACTIVÉ (Profil / Paramètres)");
+  lines.push("Instrumental : "+(isInstrumental()?"COCHÉ":"décoché (morceau avec voix)"));
+  lines.push("Weirdness : "+state.weirdness+" %");
+  lines.push("Style Influence : "+state.influence+" %");
+  lines.push("");
+  lines.push("Rappel SPAx+ : garder Weirdness entre 10 et 15 % et Style Influence entre 85 et 95 %");
+  lines.push("pour un rendu 100 % organique, vivant et anti-Suno.");
+  return lines.join("\n");
+}
+
+function generateExport(){
+  var style = buildStyle();
+  return [
+    { icon:"🏷", title:"Titre du morceau", body:buildTitles().join("\n") },
+    { icon:"🎸", title:"Style of Music", body:style, counter:true, max:1000 },
+    { icon:"🚫", title:"Exclude Styles (case sous Style of Music)", body:buildExclude() },
+    { icon:"📝", title:"Lyrics / Instructions d'arrangement", body:buildLyrics() },
+    { icon:"⚙️", title:"Réglages Suno", body:buildSettings() }
+  ];
+}
+
+/* ============================================================
+   Export vers Suno & assistants IA (Suno MCP officiel)
+   ============================================================ */
+
+function buildAllBlocks(){
+  return [
+    "1 · TITRE DU MORCEAU",
+    buildTitles().join("\n"),
+    "",
+    "2 · STYLE OF MUSIC (\u2264 1000 caract\u00e8res)",
+    buildStyle(),
+    "",
+    "3 · EXCLUDE STYLES (case sous le champ Style)",
+    buildExclude(),
+    "",
+    "4 · LYRICS / INSTRUCTIONS D'ARRANGEMENT",
+    buildLyrics(),
+    "",
+    "5 · R\u00c9GLAGES SUNO",
+    buildSettings()
+  ].join("\n");
+}
+
+function buildMCPMessage(){
+  var inst = isInstrumental() ? "Instrumental coch\u00e9" : "Instrumental d\u00e9coch\u00e9";
+  return [
+    "@Suno Cr\u00e9e ce morceau avec Suno en Custom Mode, en appliquant exactement les param\u00e8tres suivants :",
+    "",
+    "\u2014 Titre (choisis-en un, ou propose mieux) :",
+    buildTitles()[0],
+    "",
+    "\u2014 Style of Music (champ Style, respecte la limite de caract\u00e8res) :",
+    buildStyle(),
+    "",
+    "\u2014 Styles \u00e0 exclure (Exclude Styles / negative tags) :",
+    buildExclude(),
+    "",
+    "\u2014 Lyrics / instructions d'arrangement (champ Lyrics) :",
+    buildLyrics(),
+    "",
+    "\u2014 R\u00e9glages obligatoires : Custom Mode activ\u00e9 \u00b7 Personalize / My Taste d\u00e9sactiv\u00e9 \u00b7 " + inst + " \u00b7 Weirdness " + state.weirdness + " % \u00b7 Style Influence " + state.influence + " %",
+    "",
+    "G\u00e9n\u00e8re la chanson avec ces param\u00e8tres exacts, puis donne-moi le lien."
+  ].join("\n");
+}
+
+function sendToSunoWeb(btn){
+  copyText(buildAllBlocks(), btn);
+  window.open("https://suno.com/create", "_blank");
+  toast("5 blocs copi\u00e9s \u2014 colle-les dans Suno (Custom Mode).");
+}
+
+function sendToAssistant(kind, btn){
+  var urls = { claude:"https://claude.ai/new", chatgpt:"https://chatgpt.com/", gemini:"https://gemini.google.com/app" };
+  var names = { claude:"Claude", chatgpt:"ChatGPT", gemini:"Gemini" };
+  copyText(buildMCPMessage(), btn);
+  window.open(urls[kind] || urls.claude, "_blank");
+  toast("Message @Suno copi\u00e9 \u2014 colle-le dans " + (names[kind] || "ton assistant") + " (connect\u00e9 au Suno MCP).");
+}
+
+function openModal(){
+  var qs = buildQuestions(state.mode);
+  var missing = qs.filter(function(q){ return !state.answers[q.id]; });
+  if(missing.length){
+    toast("Réponds d'abord aux "+missing.length+" question(s) restante(s) — prochaine : « "+missing[0].title+" »");
+    activeCat = missing[0].cat;
+    render();
+    return;
+  }
+  var box = document.getElementById("blocks");
+  box.innerHTML = "";
+  generateExport().forEach(function(b){
+    var div = el("div","block");
+    var head = el("div","bhead");
+    head.appendChild(el("b", null, b.icon+" "+b.title));
+    if(b.counter){
+      head.appendChild(el("span","count", b.body.length+" / "+b.max+" caractères"));
+    }
+    var cb = el("button","copy-btn","📋 Copier");
+    cb.addEventListener("click", function(){ copyText(b.body, cb); });
+    head.appendChild(cb);
+    div.appendChild(head);
+    var pre = el("pre"); pre.textContent = b.body;
+    div.appendChild(pre);
+    box.appendChild(div);
+  });
+  document.getElementById("modal").classList.add("show");
+}
+
+/* ============================================================
+   Préréglages
+   ============================================================ */
+
+function setMulti(id, labels){
+  var qs = buildQuestions(state.mode), q = null, i;
+  for(i=0;i<qs.length;i++){ if(qs[i].id===id) q = qs[i]; }
+  var values = labels.map(function(l){
+    if(!q) return l;
+    for(i=0;i<q.opts.length;i++){ if(q.opts[i].label===l) return q.opts[i].value; }
+    return l;
+  });
+  state.answers[id] = { labels:labels, value:values.join(", ") };
+}
+function setOne(id, label, value){ state.answers[id] = { label:label, value:value }; }
+
+function presetFunkJazz(){
+  state.mode = "B";
+  state.answers = {};
+  setOne("genre","Jazz-funk","jazz-funk");
+  setOne("mood","Nocturne","nocturnal late-night");
+  setOne("duration","3 min 30","around 3 minutes 30");
+  setOne("voice","Instrumental","instrumental, no vocals");
+  setMulti("instruments",["Claviers / Rhodes","Guitare électrique","Basse","Batterie"]);
+  setOne("tempo","Modéré — 90 à 110 BPM","moderate tempo 90-110 BPM");
+  setMulti("structure",["Intro","Couplet","Refrain","Solo","Breakdown","Outro"]);
+  setOne("interplay","Dialogue soliste / accompagnement feutré","soloist dialoguing over understated backing");
+  setOne("solo","Guitare — 16 mesures","16-bar electric guitar solo");
+  setOne("panning","Classique SPAx",PANNING[0].value);
+  setOne("lyricsnotes","— (passé)","");
+  toast("Préréglage Funk-Jazz chargé — complète les timbres & influences.");
+}
+
+function presetCine(){
+  state.mode = "C";
+  state.answers = {};
+  setOne("genre","Cinématique soul","cinematic soul");
+  setOne("mood","Cinématique épique","cinematic and epic");
+  setOne("duration","~5 minutes","around 5 minutes");
+  setOne("voice","Instrumental","instrumental, no vocals");
+  setMulti("instruments",["Cordes","Piano acoustique","Cuivres","Basse","Batterie","Percussions"]);
+  setOne("tempo","Lent — 70 à 85 BPM","slow tempo 70-85 BPM");
+  setMulti("structure",["Intro","Couplet","Refrain","Solo","Breakdown","Outro"]);
+  setOne("interplay","Contrepoints entrelacés","interweaving counterpoints");
+  setOne("solo","Claviers — 16 mesures","16-bar keys solo");
+  setOne("sounddesign","Résonances de salle","natural hall resonances");
+  setOne("transitions","Montées progressives","gradual dynamic builds");
+  setOne("outrostyle","Final en crescendo","crescendo ending");
+  setOne("panning","Large symétrique",PANNING[1].value);
+  setOne("reverb","Hall constant","constant uniform spatial hall reverb");
+  setOne("lyricsnotes","— (passé)","");
+  toast("Préréglage Cinématique chargé — complète les timbres & influences.");
+}
+
+function presetLoop(){
+  state.mode = "D";
+  state.answers = {};
+  activeCat = "creation";
+  openQ = null;
+  save();
+  render();
+  toast("Mode D activé — commence par choisir l'axe (Mélodie ou Timbre / Texture).");
+}
+
+/* ============================================================
+   Initialisation
+   ============================================================ */
+
+function init(){
+  load();
+  state.answers = state.answers || {};
+  if(typeof state.weirdness !== "number") state.weirdness = 12;
+  if(typeof state.influence !== "number") state.influence = 90;
+  if(!state.feedback || typeof state.feedback !== "object") state.feedback = { text:"", tags:[] };
+  if(!state.feedback.tags) state.feedback.tags = [];
+  var modeIds = ["A","B","C","D"];
+  if(modeIds.indexOf(state.mode)===-1) state.mode = "B";
+
+  document.getElementById("sliderW").addEventListener("input", function(e){
+    state.weirdness = parseInt(e.target.value,10);
+    document.getElementById("outW").textContent = state.weirdness+" %";
+    save();
+  });
+  document.getElementById("sliderI").addEventListener("input", function(e){
+    state.influence = parseInt(e.target.value,10);
+    document.getElementById("outI").textContent = state.influence+" %";
+    save();
+  });
+
+  document.getElementById("btnSave").addEventListener("click", function(){ save(); toast("Sauvegardé dans ce navigateur (localStorage)."); });
+  document.getElementById("btnGenerate").addEventListener("click", openModal);
+  document.getElementById("btnExportCenter").addEventListener("click", openModal);
+  document.getElementById("btnCloseModal").addEventListener("click", function(){ document.getElementById("modal").classList.remove("show"); });
+  document.getElementById("modal").addEventListener("click", function(e){
+    if(e.target === this) this.classList.remove("show");
+  });
+
+  document.getElementById("btnRefine").addEventListener("click", openRefine);
+  document.getElementById("refineText").addEventListener("input", function(e){
+    state.feedback = state.feedback || { text:"", tags:[] };
+    state.feedback.text = e.target.value;
+    save();
+  });
+  document.getElementById("btnApplyRefine").addEventListener("click", function(){
+    if(applyRefinement()) renderRefine();
+  });
+  document.getElementById("btnClearRefine").addEventListener("click", function(){
+    state.feedback = { text:"", tags:[] };
+    state.refineApplied = false;
+    state.refineReport = [];
+    document.getElementById("refineText").value = "";
+    save(); renderRefine(); toast("Feedback effacé.");
+  });
+  document.getElementById("btnSunoWeb").addEventListener("click", function(){ sendToSunoWeb(this); });
+  document.getElementById("btnSunoFooter").addEventListener("click", function(){ sendToSunoWeb(this); });
+  document.getElementById("btnMcpClaude").addEventListener("click", function(){ sendToAssistant("claude", this); });
+  document.getElementById("btnMcpChatGPT").addEventListener("click", function(){ sendToAssistant("chatgpt", this); });
+  document.getElementById("btnMcpGemini").addEventListener("click", function(){ sendToAssistant("gemini", this); });
+  document.getElementById("btnCloseRefine").addEventListener("click", function(){ document.getElementById("refineModal").classList.remove("show"); });
+  document.getElementById("refineModal").addEventListener("click", function(e){
+    if(e.target === this) this.classList.remove("show");
+  });
+
+  document.getElementById("p-funk").addEventListener("click", function(){ presetFunkJazz(); activeCat="instruments"; openQ=null; save(); render(); });
+  document.getElementById("p-cine").addEventListener("click", function(){ presetCine(); activeCat="instruments"; openQ=null; save(); render(); });
+  document.getElementById("p-loop").addEventListener("click", presetLoop);
+  document.getElementById("p-reset").addEventListener("click", function(){
+    if(!confirm("Réinitialiser toute la session SPAx Studio ?")) return;
+    state = { mode:"B", answers:{}, weirdness:12, influence:90 };
+    activeCat = "creation"; openQ = null; tempMulti = {};
+    try{ localStorage.removeItem(SKEY); }catch(e){}
+    render();
+    toast("Session réinitialisée.");
+  });
+
+  render();
+}
+init();
+</script>
+</body>
+</html>
