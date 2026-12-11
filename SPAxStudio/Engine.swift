@@ -13,7 +13,14 @@ final class Session: ObservableObject {
     @Published var activeCategory: Category = .creation
     @Published var editID: String? = nil
     @Published var showExport: Bool = false
+    @Published var showRefine: Bool = false
     @Published var statusMessage: String = ""
+
+    // Amélioration du prompt (feedback après un rendu Suno)
+    @Published var feedbackText: String = ""
+    @Published var feedbackTags: Set<String> = []
+    @Published var refineApplied: Bool = false
+    @Published var refineReport: [String] = []
 
     private let storeKey = "spaxStudio_v1"
     private var flashWorkItem: DispatchWorkItem?
@@ -58,8 +65,16 @@ final class Session: ObservableObject {
         influence = 90
         activeCategory = .creation
         editID = nil
+        clearFeedback()
         statusMessage = ""
         flash("Session réinitialisée.")
+    }
+
+    func clearFeedback() {
+        feedbackText = ""
+        feedbackTags = []
+        refineApplied = false
+        refineReport = []
     }
 
     func flash(_ msg: String) {
@@ -250,6 +265,97 @@ final class Session: ObservableObject {
         }
     }
 
+    // MARK: Amélioration du prompt (itération après rendu Suno)
+
+    /// Tags de correction sélectionnés → snippets anglais à injecter dans le Style of Music.
+    private func refinementStyleTags() -> [String] {
+        Catalog.refineOptions
+            .filter { feedbackTags.contains($0.id) }
+            .map { $0.styleTag }
+            .filter { !$0.isEmpty }
+    }
+
+    var hasFeedback: Bool {
+        !feedbackText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !feedbackTags.isEmpty
+    }
+
+    /// Applique le feedback : réoriente les réponses, ajuste les réglages, puis régénère
+    /// les 4 blocs concernés (Style of Music, Exclude Styles, Lyrics, Réglages).
+    @discardableResult
+    func applyRefinement() -> Bool {
+        guard hasFeedback else {
+            flash("Décris ce qui ne va pas et/ou choisis au moins une orientation.")
+            return false
+        }
+
+        var report: [String] = []
+
+        // 1 · Réorientation des réponses selon les orientations choisies
+        if feedbackTags.contains("electronic") {
+            setOne("panning", "Classique SPAx", Catalog.panoramas[0].value)
+            report.append("Grain organique renforcé (règle 5 SPAx+) · panoramique Classique SPAx")
+        }
+        if feedbackTags.contains("reverb") {
+            setOne("reverb", "Hall constant", "constant uniform spatial hall reverb")
+            report.append("Réverbération forcée : hall constant du début à la fin (règle 3)")
+        }
+        if feedbackTags.contains("stereo") {
+            setOne("panning", "Large symétrique", Catalog.panoramas[1].value)
+            report.append("Image stéréo élargie : panoramique Large symétrique (règle 4)")
+        }
+        if feedbackTags.contains("dynamics") && value("transitions").isEmpty {
+            setOne("transitions", "Montées progressives", "gradual dynamic builds")
+            report.append("Dynamique : montées progressives ajoutées à l'arrangement")
+        }
+        if feedbackTags.contains("solo") {
+            if value("solo").isEmpty {
+                setOne("solo", "Guitare — 24 mesures, pic émotionnel", "24-bar solo at the emotional peak")
+            } else {
+                setOne("solo", value("solo") + " — placé au pic émotionnel", value("solo") + " placed at the emotional peak")
+            }
+            if !multiLabels("structure").contains("Solo") {
+                var labels = multiLabels("structure")
+                labels.append("Solo")
+                setMulti("structure", labels)
+            }
+            report.append("Solo allongé / repositionné au pic émotionnel de l'arrangement")
+        }
+        if feedbackTags.contains("separation") {
+            if value("interplay").isEmpty {
+                setOne("interplay", "Séparation nette des registres", "clear register balance, distinct instrument separation")
+            }
+            report.append("Séparation des instruments réaffirmée (règle 2 SPAx+)")
+        }
+        if feedbackTags.contains("tempo") {
+            activeCategory = .creation
+            editID = answers["tempo"] != nil ? "tempo" : (answers["genre"] != nil ? "genre" : nil)
+            report.append("Genre & Tempo rouverts à l'édition dans l'onglet Création")
+        }
+
+        // 2 · Ajustement des réglages Étrangeté / Influence du style
+        let oldW = weirdness
+        let oldI = influence
+        if feedbackTags.contains("electronic") || feedbackTags.contains("flat") {
+            weirdness = min(weirdness, 10)
+            influence = max(influence, 95)
+        } else {
+            weirdness = min(max(weirdness, 10), 12)
+            influence = max(influence, 92)
+        }
+        if weirdness != oldW || influence != oldI {
+            report.append("Réglages recalibrés : Étrangeté \(oldW) % → \(weirdness) % · Influence \(oldI) % → \(influence) %")
+        } else {
+            report.append("Réglages confirmés : Étrangeté \(weirdness) % · Influence \(influence) %")
+        }
+
+        // 3 · Le texte de feedback reste local à la session (il ne pollue pas les blocs Suno)
+
+        refineReport = report
+        refineApplied = true
+        persist()
+        return true
+    }
+
     // MARK: Préréglages
 
     private func setOne(_ id: String, _ label: String, _ value: String) {
@@ -370,6 +476,11 @@ final class Session: ObservableObject {
         if !secs.isEmpty { s += " (" + secs.joined(separator: " → ") + ")" }
 
         s += ", " + Catalog.organicTags
+
+        let refineTags = refinementStyleTags()
+        if !refineTags.isEmpty {
+            s += ", " + refineTags.joined(separator: ", ")
+        }
 
         let rv = value("reverb")
         if !rv.isEmpty {

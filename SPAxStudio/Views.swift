@@ -45,6 +45,9 @@ struct ContentView: View {
         .sheet(isPresented: $session.showExport) {
             ExportSheet(session: session)
         }
+        .sheet(isPresented: $session.showRefine) {
+            RefineSheet(session: session)
+        }
     }
 }
 
@@ -595,6 +598,11 @@ struct FooterView: View {
                 session.flash("Sauvegardé dans les préférences de l'app (UserDefaults).")
             }
             Button {
+                session.showRefine = true
+            } label: {
+                Text("🔁 Améliorer le prompt").bold()
+            }
+            Button {
                 session.generate()
             } label: {
                 Text("✦ Générer avec Suno").bold()
@@ -612,6 +620,7 @@ struct FooterView: View {
 struct ExportSheet: View {
     @ObservedObject var session: Session
     @Environment(\.dismiss) private var dismiss
+    @State private var showRefine = false
 
     private struct Block {
         let icon: String
@@ -667,11 +676,151 @@ struct ExportSheet: View {
             }
 
             HStack {
+                Button {
+                    showRefine = true
+                } label: {
+                    Text("🔁 Améliorer le prompt").bold()
+                }
                 Spacer()
                 Button("Fermer") { dismiss() }
             }
         }
         .padding(20)
         .frame(width: 760, height: 720)
+        .sheet(isPresented: $showRefine) {
+            RefineSheet(session: session)
+        }
+    }
+}
+
+// MARK: - Feuille d'amélioration du prompt (itération après rendu Suno)
+
+struct RefineSheet: View {
+    @ObservedObject var session: Session
+    @Environment(\.dismiss) private var dismiss
+
+    private struct RefineBlock {
+        let icon: String
+        let title: String
+        let body: String
+        let counter: Bool
+    }
+
+    private var correctedBlocks: [RefineBlock] {
+        [
+            RefineBlock(icon: "🎸", title: "Style of Music (régénéré)", body: session.buildStyle(), counter: true),
+            RefineBlock(icon: "🚫", title: "Exclude Styles (régénéré)", body: session.buildExclude(), counter: false),
+            RefineBlock(icon: "📝", title: "Lyrics / Instructions d'arrangement (régénéré)", body: session.buildLyrics(), counter: false),
+            RefineBlock(icon: "⚙️", title: "Réglages Suno (régénérés)", body: session.buildSettings(), counter: false)
+        ]
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 11) {
+            Text("🔁 Amélioration du prompt")
+                .font(.title3.bold())
+                .foregroundStyle(Color.gold)
+            Text("Le rendu Suno n'est pas à la hauteur ? Décris ce qui ne va pas et/ou choisis des orientations : SPAx Studio réoriente tes réponses, ajuste Étrangeté / Influence du style, puis te redonne les 4 blocs corrigés (Style, Exclude Styles, Lyrics, Réglages).")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+
+            VStack(alignment: .leading, spacing: 5) {
+                Text("Ce qui ne va pas dans le résultat Suno").font(.callout.bold())
+                TextEditor(text: $session.feedbackText)
+                    .frame(height: 68)
+                    .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color(nsColor: .separatorColor), lineWidth: 1))
+            }
+
+            VStack(alignment: .leading, spacing: 5) {
+                Text("Orientations de correction").font(.callout.bold())
+                FlowStack(items: Catalog.refineOptions) { o in
+                    Button { toggle(o.id) } label: {
+                        Text(o.label)
+                            .font(.caption)
+                            .padding(.vertical, 5)
+                            .padding(.horizontal, 11)
+                            .background(Capsule().fill(session.feedbackTags.contains(o.id) ? Color.gold.opacity(0.14) : Color(nsColor: .controlBackgroundColor)))
+                            .overlay(Capsule().stroke(session.feedbackTags.contains(o.id) ? Color.gold : Color(nsColor: .separatorColor), lineWidth: 1))
+                            .foregroundStyle(session.feedbackTags.contains(o.id) ? Color.gold : Color.primary)
+                    }
+                    .buttonStyle(.plain)
+                    .help(o.desc)
+                }
+                ForEach(Catalog.refineOptions.filter { session.feedbackTags.contains($0.id) }) { o in
+                    Text("▸ " + o.desc)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+
+            HStack {
+                Button {
+                    _ = session.applyRefinement()
+                } label: {
+                    Text("✦ Régénérer les blocs corrigés").bold()
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(Color.gold)
+                .disabled(!session.hasFeedback)
+
+                if session.refineApplied {
+                    Button("Effacer le feedback") { session.clearFeedback() }
+                }
+            }
+
+            if session.refineApplied {
+                VStack(alignment: .leading, spacing: 5) {
+                    Text("Ce que SPAx Studio a réorienté :").font(.callout.bold()).foregroundStyle(Color.gold)
+                    ForEach(session.refineReport, id: \.self) { line in
+                        Text("✔ " + line).font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+                .padding(9)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(RoundedRectangle(cornerRadius: 10).fill(Color(nsColor: .windowBackgroundColor)))
+
+                ForEach(Array(correctedBlocks.enumerated()), id: \.offset) { _, b in
+                    VStack(alignment: .leading, spacing: 0) {
+                        HStack {
+                            Text("\(b.icon) \(b.title)").font(.callout.bold())
+                            if b.counter {
+                                Text("\(b.body.count) / 1000 caractères")
+                                    .font(.caption2)
+                                    .foregroundStyle(b.body.count > 1000 ? Color.red : Color.secondary)
+                            }
+                            Spacer()
+                            Button("📋 Copier") { copyToPasteboard(b.body) }
+                        }
+                        .padding(.horizontal, 11)
+                        .padding(.vertical, 7)
+                        Divider()
+                        ScrollView {
+                            Text(b.body)
+                                .font(.system(.caption, design: .monospaced))
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(9)
+                        }
+                        .frame(maxHeight: 130)
+                    }
+                    .background(RoundedRectangle(cornerRadius: 10).fill(Color(nsColor: .controlBackgroundColor)))
+                    .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color(nsColor: .separatorColor), lineWidth: 1))
+                }
+            }
+
+            HStack {
+                Spacer()
+                Button("Fermer") { dismiss() }
+            }
+        }
+        .padding(20)
+        .frame(width: 740, height: 820)
+    }
+
+    private func toggle(_ id: String) {
+        if session.feedbackTags.contains(id) {
+            session.feedbackTags.remove(id)
+        } else {
+            session.feedbackTags.insert(id)
+        }
     }
 }

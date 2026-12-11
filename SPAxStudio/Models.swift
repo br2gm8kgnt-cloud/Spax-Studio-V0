@@ -57,6 +57,13 @@ struct Answer: Codable {
     var display: String { labels?.joined(separator: " → ") ?? label }
 }
 
+struct RefineOption: Identifiable, Hashable {
+    let id: String
+    let label: String
+    let desc: String
+    let styleTag: String
+}
+
 struct ModeInfo: Identifiable {
     let id: String
     let name: String
@@ -251,6 +258,47 @@ enum Catalog {
         InstrumentDef(fr: "Flûte", en: "flute", sugg: [
             Opt(label: "Flûte jazz aérienne", value: "airy jazz flute")
         ])
+    ]
+
+    // MARK: Amélioration du prompt — orientations de correction
+
+    static let refineOptions: [RefineOption] = [
+        RefineOption(id: "electronic",
+                     label: "Trop électronique / MIDI",
+                     desc: "Le rendu sonne synthétique : on renforce le grain organique anti-Suno.",
+                     styleTag: "raw organic acoustic playing, human micro-timing, no quantization, analog tape warmth, wooden vintage tone"),
+        RefineOption(id: "reverb",
+                     label: "Réverbération instable",
+                     desc: "L'espace sonore change en cours de morceau : on force un hall constant.",
+                     styleTag: "constant uniform spatial hall reverb from first to last second"),
+        RefineOption(id: "stereo",
+                     label: "Image stéréo trop étroite",
+                     desc: "Tout est au centre : on élargit la scène stéréo (règle 4 SPAx+).",
+                     styleTag: "wide stereo image, guitars panned left, keys panned right, wide stereo overheads, centered bass and kick"),
+        RefineOption(id: "dynamics",
+                     label: "Manque de dynamique / énergie",
+                     desc: "Le morceau est linéaire : on impose des contrastes et des respirations.",
+                     styleTag: "strong dynamic contrasts, natural crescendos, preserved transients, breathing live band energy"),
+        RefineOption(id: "solo",
+                     label: "Solo trop court / mal placé",
+                     desc: "Le solo arrive trop tard ou n'existe pas : on le met à la bonne place avec la bonne durée.",
+                     styleTag: "extended virtuosic solo section placed at the emotional peak of the arrangement, soloist clearly featured"),
+        RefineOption(id: "separation",
+                     label: "Instruments pas assez distincts",
+                     desc: "Ça manque de clarté : on réaffirme la séparation des registres (règle 2 SPAx+).",
+                     styleTag: "clear instrument separation, distinct frequency pockets for each instrument, no frequency masking"),
+        RefineOption(id: "flat",
+                     label: "Rendu trop plat / sur-comprimé",
+                     desc: "Son écrasé type master radio : on interdit le pompage et la compression excessive.",
+                     styleTag: "no brickwall limiting, natural dynamic range, breathing headroom, zero over-compression"),
+        RefineOption(id: "tempo",
+                     label: "Tempo ou genre à réajuster",
+                     desc: "L'orientation musicale n'est pas la bonne : tu pourras modifier Genre et Tempo après application.",
+                     styleTag: ""),
+        RefineOption(id: "vocals",
+                     label: "Voix mal placée / trop présente",
+                     desc: "La voix écrase les instruments : on la recadre dans le mix.",
+                     styleTag: "lead vocals sitting naturally in the mix, backing instruments clearly audible, balanced vocal level")
     ]
 
     static let productionRules: [(title: String, desc: String, code: String)] = [

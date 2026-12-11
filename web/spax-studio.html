@@ -258,6 +258,7 @@
   <span class="status" id="statusLine"></span>
   <span class="spacer"></span>
   <button class="btn ghost" id="btnSave">💾 Sauvegarder</button>
+  <button class="btn ghost" id="btnRefine">🔁 Améliorer le prompt</button>
   <button class="btn" id="btnGenerate">✦ Générer avec Suno</button>
 </footer>
 
@@ -267,6 +268,29 @@
     <p class="msub">Copie chaque bloc indépendamment, puis applique les réglages du bloc 5 dans l'interface Suno (Custom Mode activé, « Personalize / My Taste » désactivé).</p>
     <div id="blocks"></div>
     <div class="close-row"><button class="btn ghost" id="btnCloseModal">Fermer</button></div>
+  </div>
+</div>
+
+<div class="modal" id="refineModal">
+  <div class="modal-card">
+    <h2>🔁 Amélioration du prompt</h2>
+    <p class="msub">Le rendu Suno n'est pas à la hauteur ? Décris ce qui ne va pas et/ou choisis des orientations : SPAx Studio réoriente tes réponses, ajuste Étrangeté / Influence du style, puis te redonne les 4 blocs corrigés (Style, Exclude Styles, Lyrics, Réglages).</p>
+    <div style="margin-bottom:12px;">
+      <b style="font-size:.8rem;">Ce qui ne va pas dans le résultat Suno</b>
+      <textarea id="refineText" rows="3" placeholder="Ex : la guitare sonne trop synthétique, le solo arrive trop tard, la réverbération change en cours de morceau…" style="width:100%; margin-top:6px; background:var(--bg2); border:1px solid var(--line); border-radius:10px; color:var(--txt); padding:9px; font-family:inherit; font-size:.8rem; resize:vertical;"></textarea>
+    </div>
+    <div style="margin-bottom:12px;">
+      <b style="font-size:.8rem;">Orientations de correction</b>
+      <div id="refineChips" style="display:flex; flex-wrap:wrap; gap:7px; margin-top:7px;"></div>
+      <div id="refineDescs" style="margin-top:8px; font-size:.72rem; color:var(--muted);"></div>
+    </div>
+    <div style="display:flex; gap:10px; margin-bottom:6px; flex-wrap:wrap;">
+      <button class="btn" id="btnApplyRefine">✦ Régénérer les blocs corrigés</button>
+      <button class="btn ghost" id="btnClearRefine" style="display:none;">Effacer le feedback</button>
+    </div>
+    <div id="refineReport"></div>
+    <div id="refineBlocks"></div>
+    <div class="close-row"><button class="btn ghost" id="btnCloseRefine">Fermer</button></div>
   </div>
 </div>
 
@@ -428,7 +452,7 @@ var INSTRUMENTS = [
    État
    ============================================================ */
 
-var state = { mode:"B", answers:{}, weirdness:12, influence:90 };
+var state = { mode:"B", answers:{}, weirdness:12, influence:90, feedback:{ text:"", tags:[] } };
 var activeCat = "creation";
 var openQ = null;
 var tempMulti = {};
@@ -809,6 +833,204 @@ function buildTitles(){
   ];
 }
 
+/* ============================================================
+   Amélioration du prompt (itération après rendu Suno)
+   ============================================================ */
+
+var REFINE_OPTIONS = [
+  { id:"electronic", label:"Trop électronique / MIDI",
+    desc:"Le rendu sonne synthétique : on renforce le grain organique anti-Suno.",
+    tag:"raw organic acoustic playing, human micro-timing, no quantization, analog tape warmth, wooden vintage tone" },
+  { id:"reverb", label:"Réverbération instable",
+    desc:"L'espace sonore change en cours de morceau : on force un hall constant.",
+    tag:"constant uniform spatial hall reverb from first to last second" },
+  { id:"stereo", label:"Image stéréo trop étroite",
+    desc:"Tout est au centre : on élargit la scène stéréo (règle 4 SPAx+).",
+    tag:"wide stereo image, guitars panned left, keys panned right, wide stereo overheads, centered bass and kick" },
+  { id:"dynamics", label:"Manque de dynamique / énergie",
+    desc:"Le morceau est linéaire : on impose des contrastes et des respirations.",
+    tag:"strong dynamic contrasts, natural crescendos, preserved transients, breathing live band energy" },
+  { id:"solo", label:"Solo trop court / mal placé",
+    desc:"Le solo arrive trop tard ou n'existe pas : on le met à la bonne place avec la bonne durée.",
+    tag:"extended virtuosic solo section placed at the emotional peak of the arrangement, soloist clearly featured" },
+  { id:"separation", label:"Instruments pas assez distincts",
+    desc:"Ça manque de clarté : on réaffirme la séparation des registres (règle 2 SPAx+).",
+    tag:"clear instrument separation, distinct frequency pockets for each instrument, no frequency masking" },
+  { id:"flat", label:"Rendu trop plat / sur-comprimé",
+    desc:"Son écrasé type master radio : on interdit le pompage et la compression excessive.",
+    tag:"no brickwall limiting, natural dynamic range, breathing headroom, zero over-compression" },
+  { id:"tempo", label:"Tempo ou genre à réajuster",
+    desc:"L'orientation musicale n'est pas la bonne : Genre et Tempo sont rouverts à l'édition.",
+    tag:"" },
+  { id:"vocals", label:"Voix mal placée / trop présente",
+    desc:"La voix écrase les instruments : on la recadre dans le mix.",
+    tag:"lead vocals sitting naturally in the mix, backing instruments clearly audible, balanced vocal level" }
+];
+
+function feedbackText(){ return state.feedback ? state.feedback.text : ""; }
+function feedbackTags(){ return state.feedback ? state.feedback.tags : []; }
+function hasFeedback(){
+  return (feedbackText().replace(/\s+/g,"").length > 0) || feedbackTags().length > 0;
+}
+function refineStyleTags(){
+  var tags = feedbackTags(), out = [], i, j;
+  for(i=0;i<REFINE_OPTIONS.length;i++){
+    if(REFINE_OPTIONS[i].tag && tags.indexOf(REFINE_OPTIONS[i].id)!==-1){
+      out.push(REFINE_OPTIONS[i].tag);
+    }
+  }
+  return out;
+}
+
+function applyRefinement(){
+  if(!hasFeedback()){
+    toast("Décris ce qui ne va pas et/ou choisis au moins une orientation.");
+    return false;
+  }
+  var tags = feedbackTags(), report = [];
+  function has(t){ return tags.indexOf(t)!==-1; }
+
+  // 1 · Réorientation des réponses
+  if(has("electronic")){
+    setOne("panning", "Classique SPAx", PANNING[0][1]);
+    report.push("Grain organique renforcé (règle 5 SPAx+) · panoramique Classique SPAx");
+  }
+  if(has("reverb")){
+    setOne("reverb", "Hall constant", "constant uniform spatial hall reverb");
+    report.push("Réverbération forcée : hall constant du début à la fin (règle 3)");
+  }
+  if(has("stereo")){
+    setOne("panning", "Large symétrique", PANNING[1][1]);
+    report.push("Image stéréo élargie : panoramique Large symétrique (règle 4)");
+  }
+  if(has("dynamics") && !val("transitions")){
+    setOne("transitions", "Montées progressives", "gradual dynamic builds");
+    report.push("Dynamique : montées progressives ajoutées à l'arrangement");
+  }
+  if(has("solo")){
+    if(!val("solo")){
+      setOne("solo", "Guitare — 24 mesures, pic émotionnel", "24-bar solo at the emotional peak");
+    } else {
+      setOne("solo", val("solo")+" — placé au pic émotionnel", val("solo")+" placed at the emotional peak");
+    }
+    var secs = multiLabels("structure");
+    if(secs.indexOf("Solo")===-1){ secs.push("Solo"); setMulti("structure", secs); }
+    report.push("Solo allongé / repositionné au pic émotionnel de l'arrangement");
+  }
+  if(has("separation")){
+    if(!val("interplay")) setOne("interplay", "Séparation nette des registres", "clear register balance, distinct instrument separation");
+    report.push("Séparation des instruments réaffirmée (règle 2 SPAx+)");
+  }
+  if(has("tempo")){
+    activeCat = "creation";
+    openQ = state.answers["tempo"] ? "tempo" : (state.answers["genre"] ? "genre" : null);
+    report.push("Genre & Tempo rouverts à l'édition dans l'onglet Création");
+  }
+
+  // 2 · Réglages Étrangeté / Influence du style
+  var oldW = state.weirdness, oldI = state.influence;
+  if(has("electronic") || has("flat")){
+    state.weirdness = Math.min(state.weirdness, 10);
+    state.influence = Math.max(state.influence, 95);
+  } else {
+    state.weirdness = Math.min(Math.max(state.weirdness, 10), 12);
+    state.influence = Math.max(state.influence, 92);
+  }
+  if(state.weirdness!==oldW || state.influence!==oldI){
+    report.push("Réglages recalibrés : Étrangeté "+oldW+" % → "+state.weirdness+" % · Influence "+oldI+" % → "+state.influence+" %");
+  } else {
+    report.push("Réglages confirmés : Étrangeté "+state.weirdness+" % · Influence "+state.influence+" %");
+  }
+
+  state.refineReport = report;
+  state.refineApplied = true;
+  save();
+  render();
+  return true;
+}
+
+function generateRefineExport(){
+  return [
+    { icon:"🎸", title:"Style of Music (régénéré)", body:buildStyle(), counter:true, max:1000 },
+    { icon:"🚫", title:"Exclude Styles (régénéré)", body:buildExclude() },
+    { icon:"📝", title:"Lyrics / Instructions d'arrangement (régénéré)", body:buildLyrics() },
+    { icon:"⚙️", title:"Réglages Suno (régénérés)", body:buildSettings() }
+  ];
+}
+
+function renderRefine(){
+  var ta = document.getElementById("refineText");
+  if(document.activeElement !== ta) ta.value = feedbackText();
+
+  var chips = document.getElementById("refineChips");
+  chips.innerHTML = "";
+  var tags = feedbackTags();
+  REFINE_OPTIONS.forEach(function(o){
+    var b = el("button","opt"+(tags.indexOf(o.id)!==-1?" sel":""), o.label);
+    b.title = o.desc;
+    b.addEventListener("click", function(){
+      state.feedback = state.feedback || { text:"", tags:[] };
+      var i = state.feedback.tags.indexOf(o.id);
+      if(i===-1) state.feedback.tags.push(o.id); else state.feedback.tags.splice(i,1);
+      save(); renderRefine();
+    });
+    chips.appendChild(b);
+  });
+
+  var descs = document.getElementById("refineDescs");
+  descs.innerHTML = "";
+  REFINE_OPTIONS.forEach(function(o){
+    if(tags.indexOf(o.id)!==-1){
+      var p = el("div", null, "▸ "+o.desc);
+      p.style.fontSize = ".72rem"; p.style.color = "var(--muted)";
+      descs.appendChild(p);
+    }
+  });
+
+  document.getElementById("btnClearRefine").style.display = state.refineApplied ? "" : "none";
+
+  var rep = document.getElementById("refineReport");
+  rep.innerHTML = "";
+  if(state.refineApplied && state.refineReport && state.refineReport.length){
+    var card = el("div","block");
+    var head = el("div","bhead");
+    head.appendChild(el("b", null, "✦ Ce que SPAx Studio a réorienté"));
+    card.appendChild(head);
+    state.refineReport.forEach(function(line){
+      var p = el("div", null, "✔ "+line);
+      p.style.cssText = "padding:4px 12px; font-size:.72rem; color:var(--muted);";
+      card.appendChild(p);
+    });
+    card.style.marginBottom = "12px";
+    rep.appendChild(card);
+  }
+
+  var box = document.getElementById("refineBlocks");
+  box.innerHTML = "";
+  if(state.refineApplied){
+    generateRefineExport().forEach(function(b){
+      var div = el("div","block");
+      var head = el("div","bhead");
+      head.appendChild(el("b", null, b.icon+" "+b.title));
+      if(b.counter){
+        head.appendChild(el("span","count", b.body.length+" / "+b.max+" caractères"));
+      }
+      var cb = el("button","copy-btn","📋 Copier");
+      cb.addEventListener("click", function(){ copyText(b.body, cb); });
+      head.appendChild(cb);
+      div.appendChild(head);
+      var pre = el("pre"); pre.textContent = b.body;
+      div.appendChild(pre);
+      box.appendChild(div);
+    });
+  }
+}
+
+function openRefine(){
+  renderRefine();
+  document.getElementById("refineModal").classList.add("show");
+}
+
 function buildStyle(){
   var s = "";
   var genre = val("genre") || val("loopdesc") || "organic live studio session";
@@ -844,6 +1066,9 @@ function buildStyle(){
   if(secs.length) s += " ("+secs.join(" → ")+")";
 
   s += ", "+ORGANIC;
+
+  var rtags = refineStyleTags();
+  if(rtags.length) s += ", "+rtags.join(", ");
 
   var rv = val("reverb");
   if(rv) s = s.replace("constant uniform spatial hall reverb", rv);
@@ -1019,6 +1244,8 @@ function init(){
   state.answers = state.answers || {};
   if(typeof state.weirdness !== "number") state.weirdness = 12;
   if(typeof state.influence !== "number") state.influence = 90;
+  if(!state.feedback || typeof state.feedback !== "object") state.feedback = { text:"", tags:[] };
+  if(!state.feedback.tags) state.feedback.tags = [];
   var modeIds = ["A","B","C","D"];
   if(modeIds.indexOf(state.mode)===-1) state.mode = "B";
 
@@ -1038,6 +1265,27 @@ function init(){
   document.getElementById("btnExportCenter").addEventListener("click", openModal);
   document.getElementById("btnCloseModal").addEventListener("click", function(){ document.getElementById("modal").classList.remove("show"); });
   document.getElementById("modal").addEventListener("click", function(e){
+    if(e.target === this) this.classList.remove("show");
+  });
+
+  document.getElementById("btnRefine").addEventListener("click", openRefine);
+  document.getElementById("refineText").addEventListener("input", function(e){
+    state.feedback = state.feedback || { text:"", tags:[] };
+    state.feedback.text = e.target.value;
+    save();
+  });
+  document.getElementById("btnApplyRefine").addEventListener("click", function(){
+    if(applyRefinement()) renderRefine();
+  });
+  document.getElementById("btnClearRefine").addEventListener("click", function(){
+    state.feedback = { text:"", tags:[] };
+    state.refineApplied = false;
+    state.refineReport = [];
+    document.getElementById("refineText").value = "";
+    save(); renderRefine(); toast("Feedback effacé.");
+  });
+  document.getElementById("btnCloseRefine").addEventListener("click", function(){ document.getElementById("refineModal").classList.remove("show"); });
+  document.getElementById("refineModal").addEventListener("click", function(e){
     if(e.target === this) this.classList.remove("show");
   });
 
