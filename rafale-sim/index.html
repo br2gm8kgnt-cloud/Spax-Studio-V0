@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Rafale — Simulateur de vol</title>
+  <link rel="stylesheet" href="css/style.css">
+  <script type="importmap">
+    { "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js" } }
+  </script>
+</head>
+<body>
+  <canvas id="hud"></canvas>
+
+  <div id="overlay">
+    <div id="panel">
+      <h1>Dassault <span>Rafale</span></h1>
+      <p class="subtitle">Simulateur de vol 3D</p>
+      <table>
+        <tr><td>↑ / ↓ <small>(ou Z / S)</small></td><td>Tangage (piquer / cabrer)</td></tr>
+        <tr><td>← / → <small>(ou Q / D)</small></td><td>Roulis</td></tr>
+        <tr><td>A / E</td><td>Lacet (palonnier)</td></tr>
+        <tr><td>Maj / Ctrl</td><td>Accélérer / ralentir (PC au-delà de 92 %)</td></tr>
+        <tr><td>C</td><td>Caméra poursuite / cockpit</td></tr>
+        <tr><td>M</td><td>Son moteur on/off</td></tr>
+        <tr><td>R</td><td>Réinitialiser</td></tr>
+      </table>
+      <button id="startBtn">Décoller</button>
+      <p class="hint">Départ en vol à 350 m — la piste est au cap actuel.</p>
+    </div>
+  </div>
+
+  <div id="crash" class="hidden">
+    <h2>💥 Crash</h2>
+    <p>Appuyez sur <b>R</b> pour réinitialiser</p>
+  </div>
+
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>
