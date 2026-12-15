@@ -23,6 +23,13 @@ final class Session: ObservableObject {
     @Published var refineApplied: Bool = false
     @Published var refineReport: [String] = []
 
+    // Générateur de paroles par thème (transitoire, non persisté)
+    @Published var lyricsTheme: String = ""
+    @Published var lyricsOutput: String = ""
+    @Published var lyricsInfo: String = ""
+    @Published var lyricsApplied: Bool = false
+    @Published var showLyrics: Bool = false
+
     private let storeKey = "spaxStudio_v1"
     private var flashWorkItem: DispatchWorkItem?
 
@@ -76,6 +83,151 @@ final class Session: ObservableObject {
         feedbackTags = []
         refineApplied = false
         refineReport = []
+    }
+
+    // MARK: Générateur de paroles par thème
+
+    /// Métrique déduite du tempo choisi : BPM cible, syllabes par vers, feel.
+    private var lyricMetric: (bpm: Int, syllables: Int, feel: String) {
+        let t = value("tempo")
+        if t.contains("slow") { return (78, 7, "laid-back slow groove") }
+        if t.contains("fast") { return (122, 11, "driving fast groove") }
+        if t.contains("variable") { return (100, 9, "dynamic builds with tempo swells") }
+        return (100, 9, "steady moderate groove")
+    }
+
+    private func lyricImages() -> [String] {
+        let theme = lyricsTheme.lowercased()
+        var picked: [String] = []
+        for bank in Catalog.lyricKeywordBanks
+        where bank.patterns.contains(where: { theme.contains($0) }) {
+            picked.append(contentsOf: bank.images)
+        }
+        return picked.isEmpty ? Catalog.lyricDefaultImages : picked
+    }
+
+    private func lyricNounPhrase() -> String {
+        let theme = lyricsTheme.lowercased()
+        return Catalog.lyricKeywordBanks
+            .first(where: { $0.patterns.contains(where: { theme.contains($0) }) })?.np ?? "this moment"
+    }
+
+    private func lyricHook(np: String) -> String {
+        let frames = [
+            "\(np), \(np) — keep on burning through the night",
+            "All I need is \(np), all I have is time",
+            "Hold on to \(np), don't let it get away",
+            "\(np) keeps calling me back again",
+            "We were made for \(np), made for this"
+        ]
+        return frames.randomElement() ?? "\(np) keeps calling me back again"
+    }
+
+    /// Écrit des paroles en anglais, coordonnées avec le morceau courant :
+    /// tempo → métrique des vers, structure → sections, ambiance → vocabulaire, voix → placement.
+    @discardableResult
+    func generateLyrics() -> Bool {
+        let theme = lyricsTheme.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !theme.isEmpty else {
+            flash("Donne d'abord un thème de chanson (ex : l'attente avant l'aube en ville).")
+            return false
+        }
+        guard !isInstrumental else {
+            flash("Ce morceau est en mode Instrumental — décoche « Instrumental » dans l'onglet Voix & Lyrics pour écrire des paroles.")
+            return false
+        }
+
+        let m = lyricMetric
+        let bank = Catalog.lyricMoodBanks.first { value("mood").lowercased().contains($0.key) }
+        let verses = bank?.verses ?? Catalog.lyricDefaultVerses
+        let chorus = bank?.chorus ?? Catalog.lyricDefaultChorus
+        let bridge = bank?.bridge ?? Catalog.lyricDefaultBridge
+        let images = lyricImages()
+        let hook = lyricHook(np: lyricNounPhrase())
+        let choirOnly = value("voice").contains("backing choir")
+
+        var imgIdx = 0
+        func imgLine() -> String {
+            let l = images[imgIdx % images.count]
+            imgIdx += 1
+            return l
+        }
+        func verseLines(_ n: Int) -> [String] {
+            var ls = [imgLine()]
+            for k in 0..<3 { ls.append(verses[((n - 1) * 3 + k) % verses.count]) }
+            return ls
+        }
+
+        var out: [String] = []
+        var verseNo = 0
+
+        func appendSection(_ sec: String) {
+            switch sec {
+            case "Intro":
+                out.append(choirOnly
+                    ? "[Intro — 4 bars, choir hums the hook melody, no words yet]"
+                    : "[Intro — 4 bars, vocals enter on a hum, setting up the hook]")
+            case "Verse":
+                verseNo += 1
+                out.append("[Verse \(verseNo) — 4 lines, ~\(m.syllables) syllables each, \(m.feel), matching the \(m.bpm) BPM pulse, clear diction, natural dynamics]")
+                out.append(contentsOf: verseLines(verseNo))
+                out.append("")
+            case "Chorus":
+                out.append("[Chorus — 4 lines, hook on the theme, full-band groove, widest energy of the song]")
+                out.append(hook)
+                out.append(contentsOf: chorus.prefix(3))
+                out.append("")
+            case "Bridge":
+                out.append("[Bridge — 4 lines, pulled-back dynamics, breathing live feel before the last chorus]")
+                out.append(contentsOf: bridge)
+                out.append("")
+            case "Solo":
+                out.append("[Solo — instrumental, no vocals]")
+                out.append("")
+            case "Breakdown":
+                out.append("[Breakdown — 2 lines, stripped back, half-time feel, call-and-response]")
+                out.append(imgLine())
+                out.append(bridge[0])
+                out.append("")
+            case "Outro":
+                out.append("[Outro — hook repeated softly, fading with ad-libs]")
+                out.append(hook)
+                out.append("(repeat and fade)")
+                out.append("")
+            default: break
+            }
+        }
+
+        var secs = multiLabels("structure")
+        if secs.isEmpty {
+            secs = ["Verse", "Chorus", "Verse", "Chorus", "Bridge", "Chorus", "Outro"]
+        }
+        secs.forEach(appendSection)
+        while out.last == "" { out.removeLast() }
+
+        lyricsOutput = out.joined(separator: "\n")
+        lyricsApplied = false
+
+        let tempoLabel = answer("tempo")?.label ?? "tempo libre"
+        let moodLabel = answer("mood")?.label ?? "ambiance libre"
+        let frNames = ["Intro": "Intro", "Verse": "Couplet", "Chorus": "Refrain",
+                       "Bridge": "Pont", "Solo": "Solo", "Breakdown": "Breakdown", "Outro": "Outro"]
+        let structText = secs.map { frNames[$0] ?? $0 }.joined(separator: " → ")
+        lyricsInfo = "Métrique coordonnée : ~\(m.syllables) syllabes / vers · \(m.bpm) BPM (\(tempoLabel))"
+                     + " · Structure : \(structText) · Ambiance : \(moodLabel)"
+                     + (choirOnly ? " · Voix : chœur seulement" : "")
+        flash("Paroles écrites sur le thème « \(theme) » — vérifie-les puis installe-les dans le bloc Lyrics.")
+        return true
+    }
+
+    /// Installe les paroles générées dans la réponse « lyricsnotes » (bloc Lyrics de l'export).
+    func applyLyrics() {
+        guard !lyricsOutput.isEmpty else { return }
+        let t = lyricsTheme.trimmingCharacters(in: .whitespacesAndNewlines)
+        let themeShort = t.count > 40 ? String(t.prefix(40)) + "…" : t
+        setOne("lyricsnotes", "Paroles générées — thème : \(themeShort)", lyricsOutput)
+        lyricsApplied = true
+        flash("Paroles installées dans le bloc Lyrics — ouvre « ✦ Générer » pour l'export complet.")
     }
 
     func flash(_ msg: String) {
@@ -510,7 +662,15 @@ final class Session: ObservableObject {
     func buildLyrics() -> String {
         var out: [String] = []
         let notes = value("lyricsnotes")
-        if !notes.isEmpty { out.append(notes); out.append("") }
+        if !notes.isEmpty {
+            out.append(notes); out.append("")
+            // Si les notes contiennent déjà leurs propres balises de sections
+            // (ex. paroles générées par thème), on les utilise telles quelles.
+            let hasTags = notes.split(separator: "\n").contains {
+                $0.trimmingCharacters(in: .whitespaces).hasPrefix("[")
+            }
+            if hasTags { return out.joined(separator: "\n") }
+        }
         let pan = value("panning").isEmpty ? Catalog.panoramas[0].value : value("panning")
         let secs = multiLabels("structure")
         let voice = value("voice").isEmpty ? "instrumental" : value("voice")

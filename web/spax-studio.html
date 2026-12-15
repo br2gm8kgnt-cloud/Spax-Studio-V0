@@ -258,6 +258,7 @@
   <span class="status" id="statusLine"></span>
   <span class="spacer"></span>
   <button class="btn ghost" id="btnSave">💾 Sauvegarder</button>
+  <button class="btn ghost" id="btnLyrics">✍️ Paroles</button>
   <button class="btn ghost" id="btnRefine">🔁 Améliorer le prompt</button>
   <button class="btn ghost" id="btnSunoFooter">☁️ Suno</button>
   <button class="btn" id="btnGenerate">✦ Générer avec Suno</button>
@@ -269,6 +270,7 @@
     <p class="msub">Copie chaque bloc indépendamment, puis applique les réglages du bloc 5 dans l'interface Suno (Custom Mode activé, « Personalize / My Taste » désactivé).</p>
     <div id="blocks"></div>
     <div class="close-row" style="justify-content:flex-start; gap:8px; margin-top:10px; flex-wrap:wrap;">
+      <button class="btn ghost" id="btnLyricsExport">✍️ Écrire les paroles</button>
       <button class="btn ghost" id="btnSunoWeb">☁️ Envoyer vers Suno</button>
       <button class="btn ghost" id="btnMcpClaude">🤖 Claude @Suno</button>
       <button class="btn ghost" id="btnMcpChatGPT">🤖 ChatGPT @Suno</button>
@@ -298,6 +300,25 @@
     <div id="refineReport"></div>
     <div id="refineBlocks"></div>
     <div class="close-row"><button class="btn ghost" id="btnCloseRefine">Fermer</button></div>
+  </div>
+</div>
+
+<div class="modal" id="lyricsModal">
+  <div class="modal-card">
+    <h2>✍️ Générateur de paroles par thème</h2>
+    <p class="msub">Donne un thème : SPAx Studio écrit des paroles en anglais, calées sur TON morceau — syllabes et respiration adaptés au tempo, sections qui suivent ta structure (Intro → Couplet → Refrain…), vocabulaire accordé à l'ambiance et à la voix choisies.</p>
+    <div style="margin-bottom:12px;">
+      <b style="font-size:.8rem;">Thème de la chanson</b>
+      <textarea id="lyricsTheme" rows="2" placeholder="Ex : l'attente avant l'aube en ville, un amour d'été, la route du retour…" style="width:100%; margin-top:6px; background:var(--bg2); border:1px solid var(--line); border-radius:10px; color:var(--txt); padding:9px; font-family:inherit; font-size:.8rem; resize:vertical;"></textarea>
+    </div>
+    <div style="display:flex; gap:10px; margin-bottom:6px; flex-wrap:wrap;">
+      <button class="btn" id="btnGenerateLyrics">✦ Écrire les paroles</button>
+      <button class="btn ghost" id="btnCopyLyrics" style="display:none;">📋 Copier</button>
+      <button class="btn ghost" id="btnApplyLyrics" style="display:none;">✓ Utiliser dans le bloc Lyrics</button>
+    </div>
+    <div id="lyricsInfo" style="font-size:.72rem; color:var(--gold2); margin-bottom:8px;"></div>
+    <div id="lyricsOut"></div>
+    <div class="close-row"><button class="btn ghost" id="btnCloseLyrics">Fermer</button></div>
   </div>
 </div>
 
@@ -459,7 +480,7 @@ var INSTRUMENTS = [
    État
    ============================================================ */
 
-var state = { mode:"B", answers:{}, weirdness:12, influence:90, feedback:{ text:"", tags:[] } };
+var state = { mode:"B", answers:{}, weirdness:12, influence:90, feedback:{ text:"", tags:[] }, lyrics:{ theme:"", output:"", info:"", applied:false } };
 var activeCat = "creation";
 var openQ = null;
 var tempMulti = {};
@@ -1096,7 +1117,13 @@ function buildExclude(){
 function buildLyrics(){
   var out = [];
   var notes = val("lyricsnotes");
-  if(notes){ out.push(notes, ""); }
+  if(notes){
+    out.push(notes, "");
+    // Si les notes contiennent déjà leurs propres balises de sections
+    // (ex. paroles générées par thème), on les utilise telles quelles.
+    var hasTags = notes.split("\n").some(function(l){ return l.trim().charAt(0) === "["; });
+    if(hasTags){ return out.join("\n"); }
+  }
   var pan = val("panning") || PANNING[0].value;
   var secs = multiLabels("structure");
   var voice = val("voice") || "instrumental";
@@ -1123,6 +1150,376 @@ function buildLyrics(){
     else if(sec==="Outro")   out.push("[Outro — "+outroTail+", constant spatial hall reverb trail]");
   });
   return out.join("\n");
+}
+
+/* ============================================================
+   Générateur de paroles par thème (coordonné avec le morceau)
+   ============================================================ */
+
+var LYRIC_DEFAULT = {
+  verses:[
+    "The morning waits outside like a stranger",
+    "We count the hours in coffee and quiet",
+    "The day unspools the way it always does",
+    "Something small keeps humming in my chest",
+    "The ceiling holds the shape of yesterday",
+    "Time walks slowly when nobody's watching"
+  ],
+  chorus:[
+    "So hold this moment, hold it while it glows",
+    "Everything is temporary but this",
+    "We keep the fire burning, low and slow",
+    "And the ordinary turns to gold in passing"
+  ],
+  bridge:[
+    "Maybe all we have is this one thread",
+    "Pulled gently through the needle of the day",
+    "Sew the hours softly, one by one",
+    "And wear the evening like a hand-me-down"
+  ]
+};
+
+var LYRIC_DEFAULT_IMAGES = [
+  "this moment hums like a struck guitar string",
+  "the ordinary turns to gold in passing light",
+  "the room keeps time with a slow ceiling fan",
+  "small hours gather like unspoken plans"
+];
+
+var LYRIC_KEYWORD_BANKS = [
+  { patterns:["amour","love","coeur","heart","romance"], np:"this love", images:[
+    "your name is written in the corners of this love",
+    "two shadows learning how to breathe as one" ] },
+  { patterns:["nuit","night","minuit","midnight","soir","evening","dark"], np:"the night", images:[
+    "streetlights carve their letters in the night",
+    "the city folds its noise inside the dark" ] },
+  { patterns:["ville","city","rue","street","avenue","town"], np:"the city lights", images:[
+    "the city lights blink slow like tired eyes",
+    "neon reflections pool along the avenue" ] },
+  { patterns:["pluie","rain","orage","storm","parapluie"], np:"the falling rain", images:[
+    "the falling rain rehearses on the glass",
+    "puddles hold the sky a little while" ] },
+  { patterns:["mer","sea","ocean","vague","wave","plage","beach"], np:"the open sea", images:[
+    "the open sea keeps every secret well",
+    "salt and distance settle in my coat" ] },
+  { patterns:["route","road","voyage","journey","train","travel"], np:"the long road", images:[
+    "the long road hums beneath a sleeping sky",
+    "mile markers count the stories left behind" ] },
+  { patterns:["feu","fire","flamme","flame","braise","ember"], np:"the fire", images:[
+    "the fire keeps its promises of gold",
+    "sparks arise like half-remembered jokes" ] },
+  { patterns:["reve","rêve","dream","sommeil","sleep"], np:"the dream", images:[
+    "the dream drifts one step out of reach",
+    "sleep unspools its silver movie reel" ] },
+  { patterns:["aube","dawn","matin","morning","soleil","sun","sunrise"], np:"the dawn", images:[
+    "the dawn arrives without asking permission",
+    "first light spills across the kitchen floor" ] },
+  { patterns:["attente","wait","attendre","patience"], np:"the waiting", images:[
+    "the waiting stretches, patient as a clock",
+    "every minute wears a heavier coat" ] },
+  { patterns:["vent","wind","brise","breeze"], np:"the wind", images:[
+    "the wind reads every letter out aloud",
+    "curtains breathe in time with far-off trains" ] },
+  { patterns:["etoile","étoile","star","ciel","sky","lune","moon"], np:"the stars", images:[
+    "the stars keep count of everyone who stayed",
+    "the sky leans close to listen to the town" ] },
+  { patterns:["temps","time","heure","hour","horloge","clock"], np:"time", images:[
+    "time keeps tally in a quiet voice",
+    "seconds pool like coffee going cold" ] },
+  { patterns:["maison","home","foyer","famille","family"], np:"home", images:[
+    "home is where the kettle learns your name",
+    "the hallway remembers every goodbye" ] },
+  { patterns:["ombre","shadow","silhouette"], np:"the shadows", images:[
+    "the shadows practice all our old routine",
+    "lamplight sketches shadows on the wall" ] },
+  { patterns:["danse","dance","bal","dancing"], np:"the dance", images:[
+    "the dance forgets the steps and keeps the sway",
+    "the floor absorbs a hundred quiet songs" ] },
+  { patterns:["liberte","liberté","freedom","envol","escape"], np:"freedom", images:[
+    "freedom tastes like windows left unlatched",
+    "open doors invite the morning in" ] },
+  { patterns:["seul","seule","alone","solitude","solitaire","lonely"], np:"solitude", images:[
+    "solitude sits easy, like a coat",
+    "silence keeps me company tonight" ] }
+];
+
+var LYRIC_MOOD_BANKS = [
+  { key:"warm and intimate",
+    verses:[
+      "The kettle hums a tune we both know by heart",
+      "Your sweater's on the chair where you left it last night",
+      "We talk in half-sentences and finish each cup",
+      "The lamp keeps a low and forgiving light",
+      "Old records keep the room from feeling too quiet",
+      "You laugh at the same joke a second time" ],
+    chorus:[
+      "Stay a little longer, let the evening be slow",
+      "Everything I need is sitting in this room",
+      "Hold the moment softly, don't let it go",
+      "Warm as candlelight, steady as a tune" ],
+    bridge:[
+      "Maybe love is just the habit of returning",
+      "The same front door, the same warm light",
+      "Maybe home is someone listening at midnight",
+      "We keep choosing this, and it keeps us alive" ] },
+  { key:"nocturnal",
+    verses:[
+      "Streetlights trade their glow for the pale moon's shine",
+      "The city speaks in whispers after one a.m.",
+      "Taxi headlights sweep across my window blind",
+      "I keep late company with coffee and a pen",
+      "The night shift hums a slow electric song",
+      "Everything honest happens after dark" ],
+    chorus:[
+      "Ride with me through the neon and the quiet",
+      "The night belongs to whoever stays awake",
+      "We'll chase the last late train and catch the silence",
+      "Every streetlight knows the names we never say" ],
+    bridge:[
+      "Dawn is just a rumor at this hour",
+      "The city keeps our secrets in its pockets",
+      "One more block, one more borrowed hour",
+      "The night forgives us, then forgets us gently" ] },
+  { key:"energetic",
+    verses:[
+      "Kick the morning open, let the engines roar",
+      "Every red light turns to green for us tonight",
+      "We've been saving up this fire for a year or more",
+      "Turn it up until the windows shake and slide",
+      "Nothing stops a heart that's made of jet exhaust",
+      "Count us down and watch the whole block come alive" ],
+    chorus:[
+      "Go, go — louder than the sirens and the crowd",
+      "We don't slow down, we don't back out",
+      "Catch this lightning, hold it while it's loud",
+      "Tonight we're louder than a thundercloud" ],
+    bridge:[
+      "One deep breath before the final lap",
+      "Feel the floorboards tremble under every step",
+      "Everything we've got goes in this last attack",
+      "Hold the line, hold the line, don't collapse" ] },
+  { key:"melancholic",
+    verses:[
+      "The rain writes letters neither of us reads",
+      "Your coat still hangs there like a quiet goodbye",
+      "October takes the color from the trees",
+      "I set two cups down out of habit, then sigh",
+      "The piano plays the songs you used to hum",
+      "Some rooms remember more than I would like" ],
+    chorus:[
+      "I'm fine, I'm fine — the oldest song I know",
+      "Missing you in verses no one hears",
+      "The sadness stays, it never packs to go",
+      "I carry you in past participles and years" ],
+    bridge:[
+      "Maybe time just softens, doesn't heal",
+      "The heart keeps a room for what it loses",
+      "I'll fold this feeling up and call it real",
+      "Some love becomes a window, not a door" ] },
+  { key:"festive",
+    verses:[
+      "Saturday came dressed in gold and sequins",
+      "The bassline walked in like it owned the room",
+      "Everyone's shoes have forgotten about the floor",
+      "The horns are pouring sunshine through the gloom",
+      "Grandma's dancing with the youngest of the crew",
+      "The punch is strong, the night is barely born" ],
+    chorus:[
+      "Move it, move it — let the groove decide",
+      "No sad faces on this dance floor tonight",
+      "Clap your hands, we've got rhythm on our side",
+      "The party doesn't stop until the morning light" ],
+    bridge:[
+      "Break it down now, strip it to the bone",
+      "Just the bass and hands and heartbeat alone",
+      "Now bring it back and lift the roof off the room",
+      "One more time for everyone in the groove" ] },
+  { key:"cinematic",
+    verses:[
+      "Mountains hold their breath as we march on",
+      "Banners torn but never touching ground",
+      "We were forged in winters, born to carry on",
+      "Every scar's a story worth its crown",
+      "The horizon calls in trumpet tones",
+      "History is watching from the ridge" ],
+    chorus:[
+      "Rise, rise — the dawn belongs to us",
+      "We are the storm the legends sing about",
+      "Hearts like thunder, spirits never dust",
+      "Stand and be the answer to the shout" ],
+    bridge:[
+      "When the darkness gathered all its weight",
+      "One small flame refused to disappear",
+      "Now a thousand fires burn at every gate",
+      "The end was never written in our fear" ] },
+  { key:"meditative",
+    verses:[
+      "Breath arrives like tide across the sand",
+      "The bell fades out and leaves a wider room",
+      "Thoughts drift by like barges, slow and unplanned",
+      "Morning mist dissolves the edge of gloom",
+      "The river doesn't argue with its stones",
+      "Stillness is a language I relearn" ],
+    chorus:[
+      "Be here now, be here now, be here",
+      "Let the rushing world spin on without you",
+      "Soft as falling snow, the quiet year",
+      "What you're looking for is looking too" ],
+    bridge:[
+      "Between two breaths there is a doorway",
+      "Walk through it barefoot, carrying nothing",
+      "The center holds when you stop grasping",
+      "Peace was sitting where you'd stopped looking" ] },
+  { key:"sensual",
+    verses:[
+      "Velvet hours pour across the floor",
+      "Your whisper leaves a trail of amber wine",
+      "The saxophone knows what we're waiting for",
+      "Candle shadows draw a slower line",
+      "Silk and smoke and low-lit after hours",
+      "Time unbuttons, taking off its tie" ],
+    chorus:[
+      "Come closer, let the music make the rules",
+      "Slow is the tempo of this sweet collision",
+      "Two heartbeats bending all the old rules",
+      "Every touch a slow acoustic session" ],
+    bridge:[
+      "Don't say a word, the bassline said it all",
+      "The night moves like it's made of honey",
+      "We fall in step, we stumble, then we fall",
+      "Morning can wait outside, if it wants me" ] }
+];
+
+function lyricMetric(){
+  var t = val("tempo") || "";
+  if(t.indexOf("slow") !== -1) return { bpm:78, syl:7, feel:"laid-back slow groove" };
+  if(t.indexOf("fast") !== -1) return { bpm:122, syl:11, feel:"driving fast groove" };
+  if(t.indexOf("variable") !== -1) return { bpm:100, syl:9, feel:"dynamic builds with tempo swells" };
+  return { bpm:100, syl:9, feel:"steady moderate groove" };
+}
+function lyricKeywords(theme){
+  var out = [];
+  for(var i=0;i<LYRIC_KEYWORD_BANKS.length;i++){
+    var b = LYRIC_KEYWORD_BANKS[i];
+    for(var j=0;j<b.patterns.length;j++){
+      if(theme.indexOf(b.patterns[j]) !== -1){ out = out.concat(b.images); break; }
+    }
+  }
+  return out.length ? out : LYRIC_DEFAULT_IMAGES;
+}
+function generateLyrics(){
+  state.lyrics = state.lyrics || { theme:"", output:"", info:"", applied:false };
+  var theme = (state.lyrics.theme||"").trim();
+  if(!theme){ toast("Donne d'abord un thème de chanson (ex : l'attente avant l'aube en ville)."); return false; }
+  if(isInstrumental()){ toast("Ce morceau est en mode Instrumental — décoche « Instrumental » dans Voix & Lyrics."); return false; }
+  var m = lyricMetric();
+  var moodVal = (val("mood")||"").toLowerCase();
+  var bank = LYRIC_DEFAULT;
+  for(var i=0;i<LYRIC_MOOD_BANKS.length;i++){ if(moodVal.indexOf(LYRIC_MOOD_BANKS[i].key) !== -1){ bank = LYRIC_MOOD_BANKS[i]; break; } }
+  var themeLow = theme.toLowerCase();
+  var images = lyricKeywords(themeLow);
+  var np = "this moment";
+  for(i=0;i<LYRIC_KEYWORD_BANKS.length;i++){
+    var b2 = LYRIC_KEYWORD_BANKS[i], found = false;
+    for(var j=0;j<b2.patterns.length;j++){ if(themeLow.indexOf(b2.patterns[j]) !== -1){ np = b2.np; found = true; break; } }
+    if(found) break;
+  }
+  var HOOKS = [
+    np+", "+np+" — keep on burning through the night",
+    "All I need is "+np+", all I have is time",
+    "Hold on to "+np+", don't let it get away",
+    np+" keeps calling me back again",
+    "We were made for "+np+", made for this"
+  ];
+  var hook = HOOKS[Math.floor(Math.random()*HOOKS.length)];
+  var choirOnly = (val("voice")||"").indexOf("backing choir") !== -1;
+
+  var secs = multiLabels("structure").slice();
+  if(!secs.length) secs = ["Verse","Chorus","Verse","Chorus","Bridge","Chorus","Outro"];
+  var out = [], verseNo = 0, imgIdx = 0;
+  function imgLine(){ var l = images[imgIdx % images.length]; imgIdx++; return l; }
+  function verseLines(n){
+    var ls = [imgLine()];
+    for(var k=0;k<3;k++) ls.push(bank.verses[((n-1)*3+k)%bank.verses.length]);
+    return ls;
+  }
+  for(var s=0;s<secs.length;s++){
+    var sec = secs[s];
+    if(sec==="Intro"){ out.push(choirOnly ? "[Intro — 4 bars, choir hums the hook melody, no words yet]" : "[Intro — 4 bars, vocals enter on a hum, setting up the hook]"); }
+    else if(sec==="Verse"){
+      verseNo++;
+      out.push("[Verse "+verseNo+" — 4 lines, ~"+m.syl+" syllables each, "+m.feel+", matching the "+m.bpm+" BPM pulse, clear diction, natural dynamics]");
+      out = out.concat(verseLines(verseNo));
+      out.push("");
+    }
+    else if(sec==="Chorus"){
+      out.push("[Chorus — 4 lines, hook on the theme, full-band groove, widest energy of the song]");
+      out.push(hook);
+      out = out.concat(bank.chorus.slice(0,3));
+      out.push("");
+    }
+    else if(sec==="Bridge"){
+      out.push("[Bridge — 4 lines, pulled-back dynamics, breathing live feel before the last chorus]");
+      out = out.concat(bank.bridge);
+      out.push("");
+    }
+    else if(sec==="Solo"){ out.push("[Solo — instrumental, no vocals]"); out.push(""); }
+    else if(sec==="Breakdown"){
+      out.push("[Breakdown — 2 lines, stripped back, half-time feel, call-and-response]");
+      out.push(imgLine());
+      out.push(bank.bridge[0]);
+      out.push("");
+    }
+    else if(sec==="Outro"){
+      out.push("[Outro — hook repeated softly, fading with ad-libs]");
+      out.push(hook);
+      out.push("(repeat and fade)");
+      out.push("");
+    }
+  }
+  while(out.length && out[out.length-1]==="") out.pop();
+  state.lyrics.output = out.join("\n");
+  state.lyrics.applied = false;
+  var tempoLabel = (ans("tempo") && ans("tempo").label) || "tempo libre";
+  var moodLabel = (ans("mood") && ans("mood").label) || "ambiance libre";
+  var FR = { Intro:"Intro", Verse:"Couplet", Chorus:"Refrain", Bridge:"Pont", Solo:"Solo", Breakdown:"Breakdown", Outro:"Outro" };
+  state.lyrics.info = "Métrique coordonnée : ~"+m.syl+" syllabes / vers · "+m.bpm+" BPM ("+tempoLabel+")"
+    + " · Structure : "+secs.map(function(x){ return FR[x]||x; }).join(" → ")
+    + " · Ambiance : "+moodLabel+(choirOnly?" · Voix : chœur seulement":"");
+  toast("Paroles écrites sur le thème « "+theme+" ».");
+  renderLyrics();
+  return true;
+}
+function applyLyrics(){
+  if(!state.lyrics || !state.lyrics.output) return;
+  var t = (state.lyrics.theme||"").trim();
+  var themeShort = t.length>40 ? t.slice(0,40)+"…" : t;
+  state.answers["lyricsnotes"] = { label:"Paroles générées — thème : "+themeShort, value:state.lyrics.output };
+  state.lyrics.applied = true;
+  save(); render(); renderLyrics();
+  toast("Paroles installées dans le bloc Lyrics — ouvre « ✦ Générer » pour l'export.");
+}
+function renderLyrics(){
+  var L = state.lyrics || { theme:"", output:"", info:"", applied:false };
+  document.getElementById("lyricsInfo").textContent = L.info ? "▸ "+L.info : "";
+  var outBox = document.getElementById("lyricsOut");
+  outBox.innerHTML = "";
+  if(L.output){
+    var pre = el("pre", null, L.output);
+    pre.style.cssText = "background:var(--bg2); border:1px solid var(--line); border-radius:10px; padding:12px; font-size:.72rem; white-space:pre-wrap; max-height:320px; overflow:auto; margin:0;";
+    outBox.appendChild(pre);
+  }
+  document.getElementById("btnCopyLyrics").style.display = L.output ? "" : "none";
+  var btnApply = document.getElementById("btnApplyLyrics");
+  btnApply.style.display = L.output ? "" : "none";
+  btnApply.textContent = L.applied ? "✔ Installées dans le bloc Lyrics" : "✓ Utiliser dans le bloc Lyrics";
+  btnApply.disabled = !!L.applied;
+}
+function openLyrics(){
+  state.lyrics = state.lyrics || { theme:"", output:"", info:"", applied:false };
+  document.getElementById("lyricsTheme").value = state.lyrics.theme || "";
+  renderLyrics();
+  document.getElementById("lyricsModal").classList.add("show");
 }
 
 function buildSettings(){
@@ -1360,6 +1757,21 @@ function init(){
   document.getElementById("refineModal").addEventListener("click", function(e){
     if(e.target === this) this.classList.remove("show");
   });
+
+  document.getElementById("btnLyrics").addEventListener("click", openLyrics);
+  document.getElementById("btnLyricsExport").addEventListener("click", openLyrics);
+  document.getElementById("btnCloseLyrics").addEventListener("click", function(){ document.getElementById("lyricsModal").classList.remove("show"); });
+  document.getElementById("lyricsModal").addEventListener("click", function(e){
+    if(e.target === this) this.classList.remove("show");
+  });
+  document.getElementById("lyricsTheme").addEventListener("input", function(e){
+    state.lyrics = state.lyrics || { theme:"", output:"", info:"", applied:false };
+    state.lyrics.theme = e.target.value;
+    save();
+  });
+  document.getElementById("btnGenerateLyrics").addEventListener("click", function(){ generateLyrics(); });
+  document.getElementById("btnCopyLyrics").addEventListener("click", function(){ copyText(state.lyrics.output, this); });
+  document.getElementById("btnApplyLyrics").addEventListener("click", applyLyrics);
 
   document.getElementById("p-funk").addEventListener("click", function(){ presetFunkJazz(); activeCat="instruments"; openQ=null; save(); render(); });
   document.getElementById("p-cine").addEventListener("click", function(){ presetCine(); activeCat="instruments"; openQ=null; save(); render(); });

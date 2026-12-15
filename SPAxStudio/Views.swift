@@ -48,6 +48,9 @@ struct ContentView: View {
         .sheet(isPresented: $session.showRefine) {
             RefineSheet(session: session)
         }
+        .sheet(isPresented: $session.showLyrics) {
+            LyricsSheet(session: session)
+        }
     }
 }
 
@@ -598,6 +601,11 @@ struct FooterView: View {
                 session.flash("Sauvegardé dans les préférences de l'app (UserDefaults).")
             }
             Button {
+                session.showLyrics = true
+            } label: {
+                Text("✍️ Paroles").bold()
+            }
+            Button {
                 session.showRefine = true
             } label: {
                 Text("🔁 Améliorer le prompt").bold()
@@ -626,6 +634,7 @@ struct ExportSheet: View {
     @ObservedObject var session: Session
     @Environment(\.dismiss) private var dismiss
     @State private var showRefine = false
+    @State private var showLyrics = false
 
     private struct Block {
         let icon: String
@@ -682,6 +691,12 @@ struct ExportSheet: View {
 
             HStack {
                 Button {
+                    showLyrics = true
+                } label: {
+                    Text("✍️ Écrire les paroles").bold()
+                }
+
+                Button {
                     showRefine = true
                 } label: {
                     Text("🔁 Améliorer le prompt").bold()
@@ -714,6 +729,9 @@ struct ExportSheet: View {
         .frame(width: 760, height: 720)
         .sheet(isPresented: $showRefine) {
             RefineSheet(session: session)
+        }
+        .sheet(isPresented: $showLyrics) {
+            LyricsSheet(session: session)
         }
     }
 }
@@ -847,5 +865,81 @@ struct RefineSheet: View {
         } else {
             session.feedbackTags.insert(id)
         }
+    }
+}
+
+// MARK: - Feuille « Écrire les paroles » (générateur par thème)
+
+struct LyricsSheet: View {
+    @ObservedObject var session: Session
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 11) {
+            Text("✍️ Générateur de paroles par thème")
+                .font(.title3.bold())
+                .foregroundStyle(Color.gold)
+            Text("Donne un thème : SPAx Studio écrit des paroles en anglais, calées sur TON morceau — syllabes et respiration adaptés au tempo, sections qui suivent ta structure (Intro → Couplet → Refrain…), vocabulaire accordé à l'ambiance et à la voix choisies.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+
+            VStack(alignment: .leading, spacing: 5) {
+                Text("Thème de la chanson").font(.callout.bold())
+                TextEditor(text: $session.lyricsTheme)
+                    .frame(height: 52)
+                    .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color(nsColor: .separatorColor), lineWidth: 1))
+            }
+
+            HStack {
+                Button {
+                    _ = session.generateLyrics()
+                } label: {
+                    Text("✦ Écrire les paroles").bold()
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(Color.gold)
+                .disabled(session.lyricsTheme.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+
+                if !session.lyricsOutput.isEmpty {
+                    Button("📋 Copier") { copyToPasteboard(session.lyricsOutput) }
+                    Button(session.lyricsApplied ? "✔ Installées dans le bloc Lyrics" : "✓ Utiliser dans le bloc Lyrics") {
+                        session.applyLyrics()
+                    }
+                    .disabled(session.lyricsApplied)
+                }
+            }
+
+            if !session.lyricsInfo.isEmpty {
+                Text("▸ " + session.lyricsInfo)
+                    .font(.caption)
+                    .foregroundStyle(Color.goldLight)
+            }
+            if !session.statusMessage.isEmpty {
+                Text(session.statusMessage)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
+            if !session.lyricsOutput.isEmpty {
+                ScrollView {
+                    Text(session.lyricsOutput)
+                        .font(.system(.caption, design: .monospaced))
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(9)
+                }
+                .frame(maxHeight: .infinity)
+                .background(RoundedRectangle(cornerRadius: 10).fill(Color(nsColor: .controlBackgroundColor)))
+                .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color(nsColor: .separatorColor), lineWidth: 1))
+            } else {
+                Spacer()
+            }
+
+            HStack {
+                Spacer()
+                Button("Fermer") { dismiss() }
+            }
+        }
+        .padding(20)
+        .frame(width: 680, height: 700)
     }
 }
